@@ -91,3 +91,7 @@ cd lead-agent
 - Localhost only: there is no login, so do not expose ports 8000/3000 to the internet.
 - No login-based scraping of Instagram or LinkedIn, no proxies, no CAPTCHA bypass. Instagram uses the official Graph API only.
 - `.env` (keys) and `lead-agent/data/` (personal data) are git-ignored. Never commit them.
+
+## CI
+
+GitHub Actions (`.github/workflows/ci.yml`) runs on every push and PR: backend unit tests, dashboard typecheck and build, and a gitleaks secret scan. Dependabot opens weekly dependency-update PRs.
