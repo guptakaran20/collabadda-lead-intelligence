@@ -68,8 +68,7 @@ jobs:
           docker compose up -d
           for i in $(seq 1 30); do curl -fs http://127.0.0.1:3000/api/agents >/dev/null && break; sleep 3; done
           curl -fsS http://127.0.0.1:8000/api/agents | head -c 300; echo
-          curl -fsS -o /dev/null -w "dashboard %{http_code}
-" http://127.0.0.1:3000/
+          curl -fsS -o /dev/null -w "dashboard %{http_code} " http://127.0.0.1:3000/
           curl -fsS http://127.0.0.1:3000/api/agents | head -c 300; echo
       - name: Logs on failure
         if: failure()
