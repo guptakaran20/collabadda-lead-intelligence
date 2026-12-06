@@ -1,0 +1,29 @@
+# secrets
+.env
+.env.*
+!.env.example
+.claude/settings.local.json
+
+# lead data (personal data — never publish)
+lead-agent/data/
+*.db
+*.db-*
+*.sqlite
+
+# python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# node
+node_modules/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# misc
+*.log
+.DS_Store
+Thumbs.db
+.claude/
