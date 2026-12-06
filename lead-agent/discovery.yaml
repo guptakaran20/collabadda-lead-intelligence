@@ -1,0 +1,12 @@
+# Phase 2 bulk discovery settings (used by python -m leadagent.discovery)
+commoncrawl:
+  release: cc-main-2026-sep-oct-nov   # folder under data.commoncrawl.org/projects/hyperlinkgraph/
+  max_download_mb: 1500               # hard stop for the streamed ranks file
+  tlds: [in]                          # host_rev prefixes kept (in -> *.in, *.co.in, ...)
+tranco:
+  url: https://tranco-list.eu/top-1m.csv.zip
+qualify:
+  concurrency: 20                     # domains in flight
+  min_delay_seconds: 1.0              # per-domain delay (robots.txt + homepage = 2 hits)
+  timeout_seconds: 12
+  max_bytes: 600000

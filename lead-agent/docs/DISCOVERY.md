@@ -1,0 +1,44 @@
+# Phase 2: bulk brand discovery
+
+    python -m leadagent.discovery commoncrawl --top 50000 --qualify 2000   # --random to sample instead of by rank
+    python -m leadagent.discovery tranco --qualify 2000
+    python -m leadagent.discovery qualify commoncrawl 5000 [--random]       # resume: only unchecked candidates
+    python -m leadagent.discovery status
+
+Settings: `discovery.yaml` (CC release folder, download cap, concurrency, per-domain delay).
+
+## Pipeline
+1. **Candidates.** Common Crawl *domain-level* web-graph ranks (`projects/hyperlinkgraph/<release>/domain/<release>-domain-ranks.txt.gz`,
+   2.7 GB in full). The file is sorted by harmonic-centrality rank, so it is streamed and cut off once `--top` `.in` domains are
+   kept (top 50k `.in` = ~180 MB, ~26 s). Gov/edu suffixes and known marketplaces/media are dropped at insert.
+   Tranco: `top-1m.csv.zip` (~20 MB), `.in` only (~11k domains). Candidate lists are in `data/cache/` and the table
+   `discovery_candidates(domain, source, rank, checked_at, qualified, platform, category, reason, lead_id)`.
+2. **Qualification.** Homepage only via `net.Fetcher` (robots.txt, SSRF guard, redirects checked, 1 s per-domain delay, 20 domains in flight).
+   `discovery.classify()` is a pure function: platform markers (Shopify/Woo/Magento/BigCommerce/Wix), ecommerce signals
+   (add-to-cart, buy now, Rs/INR prices, Product JSON-LD, cart links), consumer keywords in title/meta/h1, and exclusions
+   (gov/edu suffixes, marketplaces, news, banks, jobs, hosting/SaaS/B2B, gambling/adult). Redirects to a different domain are rejected.
+   Qualified ones go through `dedupe.add_lead()` (status `new`, source `commoncrawl`/`tranco`, industry = category guess).
+3. Resumable: every checked candidate is stamped, reruns only take `checked_at IS NULL`.
+
+## Known limits
+- Precision is moderate (~50% eyeballed): many small WooCommerce/Shopify sites are not consumer brands
+  (`ecommerce/general` = platform signal but no consumer keyword). The existing crawler + AI categoriser should filter further.
+- No `/products.json` probe (would double requests); `cdn.shopify.com` marker is used instead.
+- Roughly half of top-ranked `.in` domains fail to fetch (dead DNS, 403, robots).
+- `.com` Indian brands are not found (no country signal in rank files); only `.in` is filtered. Add TLDs in `discovery.yaml`
+  (`commoncrawl.tlds`) at your own volume risk.
+
+## Skipped: Common Crawl columnar index + DuckDB
+Not implemented/tested. The cc-index parquet table is ~300 shards per crawl (hundreds of GB total); finding `/products.json`
+or `cdn.shopify.com` also needs the WARC/page content, not just the URL index, so a small subset would give an unrepresentative
+sample at substantial complexity. Revisit with `duckdb` httpfs filtering on `url_host_tld='in'` if needed.
+
+## Update: stricter rules and .com support
+- Qualified = consumer category keyword (title/meta/H1/nav/JSON-LD category) AND a store signal (Shopify/Woo/Magento/BigCommerce/Wix
+  marker, Product JSON-LD, rupee price, add-to-cart). No more `ecommerce/general` class. Services/education/news/legal/coaching/
+  apk/web-dev/SEO/agency/consultancy/real-estate/travel/hospital/clinic/spa words reject outright.
+- Borderline (store without category, or 2+ category hits without store) is stored as `qualified=0, reason='needs_ai'`, not added as a lead.
+  List them: `SELECT domain,platform,category FROM discovery_candidates WHERE reason='needs_ai'`.
+- `--tld in,com`: non-.in domains also need Indian signals on the homepage (rupee/INR price, +91 phone, PIN code + Indian city/state,
+  India in JSON-LD address, Razorpay/Cashfree/PayU/Shiprocket/GoKwik/PhonePe/Paytm). Top-ranked `.com` domains are mostly global sites, so
+  yield is low; use `--random` and a large `--top` (e.g. `commoncrawl --tld com --top 60000`).
