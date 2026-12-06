@@ -1,13 +1,27 @@
 version: 2
 updates:
+  # App dependencies: only minor/patch updates. Major upgrades are done by hand (they can break things).
   - package-ecosystem: pip
     directory: /lead-agent
     schedule: {interval: weekly}
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      pip-minor: {patterns: ["*"]}
   - package-ecosystem: npm
     directory: /dashboard
     schedule: {interval: weekly}
     open-pull-requests-limit: 5
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+    groups:
+      npm-minor: {patterns: ["*"]}
+  # CI tools: all updates, grouped into one monthly PR.
   - package-ecosystem: github-actions
     directory: /
     schedule: {interval: monthly}
+    groups:
+      actions: {patterns: ["*"]}
