@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Duplicates{% endblock %}
+{% block body %}
+<h1>Possible duplicates</h1>
+<p class="sub">For review only; leads are never auto-merged.</p>
+<div class="card flush"><div class="tw"><table>
+<thead><tr><th>Lead A</th><th>Lead B</th><th>City</th><th class="num">Score</th><th>Reason</th></tr></thead><tbody>
+{% for r in rows %}<tr>
+<td><a href="/lead/{{ r.lead_a }}">{{ r.a_name }}</a><div class="muted small">{{ r.a_domain }}</div></td>
+<td><a href="/lead/{{ r.lead_b }}">{{ r.b_name }}</a><div class="muted small">{{ r.b_domain }}</div></td>
+<td>{{ r.city or '' }}</td><td class="num">{{ r.score }}</td><td>{{ r.reason or '' }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">None flagged.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

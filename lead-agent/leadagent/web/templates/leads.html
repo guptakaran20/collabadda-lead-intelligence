@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score %}
+{% block title %}Leads{% endblock %}
+{% block body %}
+<h1>Leads</h1>
+<p class="sub">{{ total }} lead{{ '' if total == 1 else 's' }} match · page {{ page }} of {{ pages }}</p>
+<div class="card">
+<form class="filters" method="get" action="/leads">
+  <input name="q" value="{{ f.q }}" placeholder="Search name, domain, bio" size="24">
+  <select name="country"><option value="">Country: any</option>
+    {% for c in countries %}<option {{ 'selected' if c == f.country }}>{{ c }}</option>{% endfor %}</select>
+  <select name="industry"><option value="">Industry: any</option>
+    {% for c in industries %}<option {{ 'selected' if c == f.industry }}>{{ c }}</option>{% endfor %}</select>
+  <label class="ck"><input type="checkbox" name="has_email" value="1" {{ 'checked' if f.has_email }}>email</label>
+  <label class="ck"><input type="checkbox" name="has_phone" value="1" {{ 'checked' if f.has_phone }}>phone</label>
+  <label class="ck"><input type="checkbox" name="has_instagram" value="1" {{ 'checked' if f.has_instagram }}>instagram</label>
+  <input name="min_score" value="{{ f.min_score }}" size="6" placeholder="Min score">
+  <input name="min_followers" value="{{ f.min_followers }}" size="9" placeholder="Min followers">
+  <select name="sort">
+    {% for k, label in [('score','Sort: score'),('name','Sort: name'),('date','Sort: date'),('followers','Sort: followers')] %}
+    <option value="{{ k }}" {{ 'selected' if k == sort }}>{{ label }}</option>{% endfor %}</select>
+  <button>Filter</button>
+  <a class="btn ghost" href="/leads">Reset</a>
+  <a class="btn ghost" href="/export.csv?{{ qs_sort }}">Export CSV</a>
+</form></div>
+<div class="card flush"><div class="tw"><table>
+<thead><tr><th>Name</th><th>Emails</th><th>Phones</th><th>Socials</th><th class="num">Followers</th><th>Industry</th><th>City</th><th>Score</th><th>Status</th></tr></thead><tbody>
+{% for r in rows %}
+<tr>
+<td><a href="/lead/{{ r.id }}">{{ r.name or r.domain }}</a><div class="small">{% if r.website and r.website.startswith(('http://','https://')) %}<a href="{{ r.website }}" rel="noopener noreferrer" target="_blank" class="muted">{{ r.domain }}</a>{% endif %}</div></td>
+<td class="small">{{ r.emails or '' }}</td>
+<td class="small">{{ r.phones or '' }}</td>
+<td>{% if r.instagram %}<span class="chip">IG @{{ r.instagram }}</span>{% endif %}{% if r.linkedin and r.linkedin.startswith(('http://','https://')) %}<a class="chip" href="{{ r.linkedin }}" rel="noopener noreferrer" target="_blank">LinkedIn</a>{% endif %}</td>
+<td class="num">{{ '{:,}'.format(r.followers) if r.followers is not none else '' }}</td>
+<td class="small">{{ r.industry or '' }}</td>
+<td>{{ r.city or '' }}</td>
+<td>{{ score(r.score) }}</td>
+<td><span class="chip gray">{{ r.status }}</span></td>
+</tr>
+{% else %}<tr><td colspan="9" class="empty">No leads match.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="pager">
+{% if page > 1 %}<a class="btn ghost" href="/leads?{{ qs_sort }}&page={{ page - 1 }}">&laquo; Prev</a>{% endif %}
+<span class="muted">Page {{ page }} / {{ pages }}</span>
+{% if page < pages %}<a class="btn ghost" href="/leads?{{ qs_sort }}&page={{ page + 1 }}">Next &raquo;</a>{% endif %}
+</div>
+{% endblock %}

@@ -1,0 +1,28 @@
+{% extends "base.html" %}
+{% from "_macros.html" import cols, seg %}
+{% block title %}Instagram{% endblock %}
+{% block body %}
+<h1>Instagram</h1>
+<p class="sub">Profiles checked via the Graph API Business Discovery.</p>
+<div class="kpis">
+  <div class="kpi"><div class="l">Profiles checked</div><div class="v">{{ d.total }}</div><div class="s"></div></div>
+  <div class="kpi"><div class="l">Business</div><div class="v">{{ d.business }}</div><div class="s"></div></div>
+  <div class="kpi"><div class="l">Not business</div><div class="v">{{ d.not_business }}</div><div class="s"></div></div>
+</div>
+<div class="grid g2">
+  <div class="card"><h2>Business vs not business</h2>{{ seg([('business', d.business), ('not business', d.not_business), ('other / unresolved', d.other)], ['#3b6fd4', '#c9c6bf', '#e0ddd6']) }}</div>
+  <div class="card"><h2>Follower buckets</h2>{{ cols(d.hist) }}</div>
+</div>
+<div class="card flush"><h2>Profiles</h2><div class="tw"><table>
+<thead><tr><th>Username</th><th>Lead</th><th class="num">Followers</th><th class="num">Following</th><th class="num">Posts</th><th>Business</th><th>Status</th><th>Bio</th><th>Checked</th></tr></thead><tbody>
+{% for p in d.rows %}<tr>
+<td>@{{ p.username }}</td>
+<td>{% if p.lead_id %}<a href="/lead/{{ p.lead_id }}">{{ p.lead_name or p.domain }}</a>{% endif %}</td>
+<td class="num">{{ '{:,}'.format(p.followers) if p.followers is not none else '' }}</td>
+<td class="num">{{ '{:,}'.format(p.following) if p.following is not none else '' }}</td>
+<td class="num">{{ '{:,}'.format(p.media_count) if p.media_count is not none else '' }}</td>
+<td>{% if p.is_business %}<span class="badge good">business</span>{% else %}<span class="badge gray">no</span>{% endif %}</td>
+<td>{{ p.status or '' }}</td><td class="small">{{ (p.biography or '')[:100] }}</td><td class="small muted">{{ p.last_checked_at or '' }}</td></tr>
+{% else %}<tr><td colspan="9" class="empty">No Instagram profiles checked yet.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

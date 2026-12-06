@@ -1,0 +1,25 @@
+{% macro hbars(items, suffix='', max=None) %}
+{% set mx = max if max else ((items | map(attribute=1) | list | max) if items else 0) %}
+{% if not items or mx == 0 %}<div class="empty">No data yet</div>{% else %}
+<div class="bars">{% for label, v in items %}
+<div class="row" title="{{ label }}: {{ v }}{{ suffix }}"><div class="lab">{{ label }}</div>
+<div class="track"><div class="fill" style="width:{{ (100.0 * v / mx) | round(1) }}%"></div></div>
+<div class="val">{{ v }}{{ suffix }}</div></div>{% endfor %}</div>{% endif %}
+{% endmacro %}
+
+{% macro cols(items) %}
+{% set mx = (items | map(attribute=1) | list | max) if items else 0 %}
+{% if mx == 0 %}<div class="empty">No data yet</div>{% else %}
+<div class="cols">{% for label, v in items %}
+<div class="c" title="{{ label }}: {{ v }}"><div class="n">{{ v }}</div><div class="bar" style="height:{{ (100.0 * v / mx * 0.82) | round(1) }}%"></div></div>{% endfor %}</div>
+<div class="collabs">{% for label, v in items %}<div>{{ label }}</div>{% endfor %}</div>{% endif %}
+{% endmacro %}
+
+{% macro seg(items, colors) %}
+{% set tot = items | map(attribute=1) | sum %}
+{% if tot == 0 %}<div class="empty">No data yet</div>{% else %}
+<div class="seg">{% for label, v in items %}{% if v %}<i style="width:{{ (100.0 * v / tot) | round(2) }}%;background:{{ colors[loop.index0] }}" title="{{ label }}: {{ v }}"></i>{% endif %}{% endfor %}</div>
+<div class="legend">{% for label, v in items %}<span><span class="dot" style="background:{{ colors[loop.index0] }}"></span>{{ label }} <b>{{ v }}</b></span>{% endfor %}</div>{% endif %}
+{% endmacro %}
+
+{% macro score(s) %}<span class="sbar"><span class="t"><i style="width:{{ [[s or 0,0]|max,100]|min }}%"></i></span>{{ s or 0 }}</span>{% endmacro %}

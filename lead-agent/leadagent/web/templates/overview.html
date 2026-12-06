@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% from "_macros.html" import hbars, cols, seg, score %}
+{% block body %}
+<h1>Overview</h1>
+<p class="sub">{{ d.total }} lead{{ '' if d.total == 1 else 's' }} across all sources.</p>
+<div class="kpis">{% for l, v, s in d.kpis %}
+<div class="kpi"><div class="l">{{ l }}</div><div class="v">{{ v }}</div><div class="s">{{ s }}</div></div>{% endfor %}</div>
+
+<div class="grid g2">
+  <div class="card"><h2>Contact coverage (% of leads)</h2>{{ hbars(d.coverage, '%', 100) }}</div>
+  <div class="card"><h2>Score distribution</h2>{{ cols(d.score_hist) }}</div>
+</div>
+<div class="grid g2">
+  <div class="card"><h2>Leads by industry</h2>{{ hbars(d.industry) }}</div>
+  <div class="card"><h2>Leads by city</h2>{{ hbars(d.city) }}</div>
+</div>
+<div class="grid g3">
+  <div class="card"><h2>Leads by country</h2>{{ hbars(d.country) }}</div>
+  <div class="card"><h2>Leads by source</h2>{{ hbars(d.sources) }}</div>
+  <div class="card"><h2>Email types</h2>{{ hbars(d.email_types) }}</div>
+</div>
+<div class="grid g2">
+  <div class="card"><h2>Crawl status</h2>{{ seg(d.crawl, ['#1a7f4b', '#b42318', '#c9c6bf']) }}</div>
+  <div class="card"><h2>Leads added over time</h2>{{ cols(d.over_time) }}</div>
+</div>
+
+<div class="card flush"><h2>Top 10 leads by score</h2>
+<div class="tw"><table><thead><tr><th>Lead</th><th>Location</th><th>Email</th><th>Phone</th><th>Socials</th><th>Score</th></tr></thead><tbody>
+{% for r in d.top %}<tr>
+<td><a href="/lead/{{ r.id }}">{{ r.name or r.domain }}</a><div class="muted small">{{ r.domain }}</div></td>
+<td>{{ [r.city, r.country] | select | join(', ') }}</td>
+<td class="small">{{ r.email or '' }}</td><td class="small">{{ r.phone or '' }}</td>
+<td>{% if r.instagram %}<span class="chip">IG @{{ r.instagram }}</span>{% endif %}{% if r.linkedin and r.linkedin.startswith(('http://','https://')) %}<a class="chip" href="{{ r.linkedin }}" target="_blank" rel="noopener noreferrer">LinkedIn</a>{% endif %}</td>
+<td>{{ score(r.score) }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No leads yet.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}

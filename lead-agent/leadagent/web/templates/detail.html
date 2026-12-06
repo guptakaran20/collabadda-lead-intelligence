@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% from "_macros.html" import score %}
+{% block title %}{{ lead.name or lead.domain }}{% endblock %}
+{% macro link(u) %}{% if u and u.startswith('http') %}<a href="{{ u }}" rel="noopener noreferrer" target="_blank">{{ u }}</a>{% else %}{{ u or '' }}{% endif %}{% endmacro %}
+{% block body %}
+<a class="back" href="/leads">&laquo; All leads</a>
+<div class="hero"><div><h1>{{ lead.name or lead.domain }}</h1>
+<p class="sub" style="margin:0">{{ lead.domain }}{% if lead.industry %} · {{ lead.industry }}{% endif %}</p></div>
+<div><div class="big">{{ lead.score }}</div><div class="muted small">score · <span class="chip gray">{{ lead.status }}</span></div></div></div>
+
+<div class="card"><h2>Overview</h2><dl class="kv">
+<dt>Website</dt><dd>{{ link(lead.website) }}</dd>
+<dt>Location</dt><dd>{{ [lead.city, lead.country] | select | join(', ') }}</dd>
+<dt>Address</dt><dd>{{ lead.address or '' }}</dd>
+<dt>Description</dt><dd>{{ lead.description or '' }}</dd>
+<dt>First seen</dt><dd>{{ lead.first_seen or '' }}</dd>
+<dt>Last crawled</dt><dd>{{ lead.last_crawled_at or 'never' }}</dd></dl></div>
+
+<div class="card"><h2>AI summary</h2>
+{% if lead.ai_summary %}<div class="prose">{{ lead.ai_summary }}</div>
+{% if lead.ai_category %}<p class="muted">Category: {{ lead.ai_category }}</p>{% endif %}
+{% if lead.ai_reason %}<p class="muted">{{ lead.ai_reason }}</p>{% endif %}
+{% else %}<div class="muted">None yet (set ANTHROPIC_API_KEY and run enrich).</div>{% endif %}</div>
+
+<div class="card flush"><h2>Contacts</h2><div class="tw"><table>
+<thead><tr><th>Type</th><th>Value</th><th>Checks</th><th>Source</th><th>Source URL</th><th>Found</th></tr></thead><tbody>
+{% for c in contacts %}<tr><td>{{ c.type }}</td><td>{{ c.value }}</td>
+<td>{% if c.type == 'email' %}{% if c.valid == 0 %}<span class="badge bad">invalid</span>{% elif c.valid == 1 %}<span class="badge good">valid</span>{% endif %}{% if c.mx_ok == 0 %}<span class="badge warn">no MX</span>{% elif c.mx_ok == 1 %}<span class="badge good">MX ok</span>{% endif %}{% if c.valid is none and c.mx_ok is none %}<span class="badge gray">unchecked</span>{% endif %}{% endif %}</td>
+<td>{{ c.source or '' }}</td><td class="small">{{ link(c.source_url) }}</td><td class="small muted">{{ c.found_at or '' }}</td></tr>
+{% else %}<tr><td colspan="6" class="empty">No contacts.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="card flush"><h2>Socials</h2><div class="tw"><table>
+<thead><tr><th>Platform</th><th>Handle</th><th>URL</th><th>Source</th><th>Source URL</th></tr></thead><tbody>
+{% for s in socials %}<tr><td><span class="chip">{{ s.platform }}</span></td><td>{{ s.handle }}</td><td class="small">{{ link(s.url) }}</td>
+<td>{{ s.source or '' }}</td><td class="small">{{ link(s.source_url) }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No social profiles.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="card"><h2>Instagram profile</h2>
+{% for p in ig %}<dl class="kv" style="margin-bottom:14px">
+<dt>Username</dt><dd>@{{ p.username }} {% if p.is_business %}<span class="badge good">business</span>{% else %}<span class="badge gray">not business</span>{% endif %}</dd>
+<dt>Name</dt><dd>{{ p.full_name or '' }}</dd>
+<dt>Followers</dt><dd>{{ '{:,}'.format(p.followers) if p.followers is not none else '' }}</dd>
+<dt>Following / posts</dt><dd>{{ p.following if p.following is not none else '' }} / {{ p.media_count if p.media_count is not none else '' }}</dd>
+<dt>Bio</dt><dd>{{ p.biography or '' }}</dd><dt>Bio website</dt><dd>{{ link(p.website) }}</dd>
+<dt>Status</dt><dd>{{ p.status or '' }} <span class="muted small">checked {{ p.last_checked_at or '' }}</span></dd></dl>
+{% else %}<div class="muted">No Instagram profile checked.</div>{% endfor %}</div>
+
+<div class="grid g2">
+<div class="card flush"><h2>Sources</h2><div class="tw"><table>
+<thead><tr><th>Source</th><th>Ref</th><th>Found</th></tr></thead><tbody>
+{% for s in sources %}<tr><td><span class="chip">{{ s.source_name }}</span></td><td class="small">{{ s.source_ref }}</td><td class="small muted">{{ s.found_at }}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">None.</td></tr>{% endfor %}
+</tbody></table></div></div>
+<div class="card flush"><h2>Crawl log</h2><div class="tw"><table>
+<thead><tr><th>URL</th><th>Status</th><th>Error</th><th>Fetched</th></tr></thead><tbody>
+{% for l in crawl_log %}<tr><td class="small">{{ l.url }}</td><td>{{ l.status_code or '' }}</td><td class="small">{{ l.error or '' }}</td><td class="small muted">{{ l.fetched_at }}</td></tr>
+{% else %}<tr><td colspan="4" class="empty">Not crawled yet.</td></tr>{% endfor %}
+</tbody></table></div></div></div>
+{% endblock %}

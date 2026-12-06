@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Data quality{% endblock %}
+{% block body %}
+<h1>Data quality</h1>
+<p class="sub">Gaps and problems worth fixing before outreach.</p>
+<div class="kpis">
+  <div class="kpi"><div class="l">Missing email</div><div class="v">{{ d.no_email_pct }}%</div><div class="s">{{ d.no_email }} of {{ d.total }} leads</div></div>
+  <div class="kpi"><div class="l">Missing phone</div><div class="v">{{ d.no_phone_pct }}%</div><div class="s">{{ d.no_phone }} of {{ d.total }} leads</div></div>
+  <div class="kpi"><div class="l">Invalid emails</div><div class="v">{{ d.invalid | length }}</div><div class="s">{{ d.unchecked }} unchecked</div></div>
+  <div class="kpi"><div class="l">Failed crawls</div><div class="v">{{ d.failed | length }}</div><div class="s"></div></div>
+  <div class="kpi"><div class="l">Never crawled</div><div class="v">{{ d.never | length }}</div><div class="s"></div></div>
+</div>
+
+<div class="card flush"><h2>Invalid or undeliverable emails</h2><div class="tw"><table>
+<thead><tr><th>Email</th><th>Lead</th><th>Problem</th></tr></thead><tbody>
+{% for r in d.invalid %}<tr><td>{{ r.value }}</td><td><a href="/lead/{{ r.lead_id }}">{{ r.name or r.domain }}</a></td>
+<td>{% if r.valid == 0 %}<span class="badge bad">invalid syntax</span>{% else %}<span class="badge warn">no MX</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="3" class="empty">No invalid emails.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="card flush"><h2>Failed crawls</h2><div class="tw"><table>
+<thead><tr><th>Lead</th><th>Website</th><th>HTTP</th><th>Error</th><th>Last attempt</th></tr></thead><tbody>
+{% for r in d.failed %}<tr><td><a href="/lead/{{ r.id }}">{{ r.name or r.domain }}</a></td><td class="small">{{ r.website or r.domain }}</td>
+<td>{{ r.status_code or '' }}</td><td class="small">{{ r.error or '' }}</td><td class="small muted">{{ r.last_crawled_at or '' }}</td></tr>
+{% else %}<tr><td colspan="5" class="empty">No failed crawls.</td></tr>{% endfor %}
+</tbody></table></div></div>
+
+<div class="card flush"><h2>Leads never crawled</h2><div class="tw"><table>
+<thead><tr><th>Lead</th><th>Website</th></tr></thead><tbody>
+{% for r in d.never %}<tr><td><a href="/lead/{{ r.id }}">{{ r.name or r.domain }}</a></td>
+<td class="small">{% if r.website %}{{ r.website }}{% else %}<span class="muted">no website</span>{% endif %}</td></tr>
+{% else %}<tr><td colspan="2" class="empty">Every lead has been crawled.</td></tr>{% endfor %}
+</tbody></table></div></div>
+{% endblock %}
