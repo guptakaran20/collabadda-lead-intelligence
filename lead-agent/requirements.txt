@@ -13,4 +13,5 @@ email-validator
 dnspython
 selectolax
 playwright
+scrapy
 python-dotenv

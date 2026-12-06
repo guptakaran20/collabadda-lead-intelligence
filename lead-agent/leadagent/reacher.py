@@ -2,6 +2,7 @@
 RCPT verifier: same statuses, same columns, same daily cap / 30-day cache / off-by-default gate.
 NOTE: Reacher still connects to port 25 of recipients' mail servers from this machine."""
 import json
+import os
 import time
 import urllib.error
 import urllib.request
@@ -17,7 +18,7 @@ _CODES = {"valid": 250, "invalid": 550, "catch_all": 250}
 
 
 def reacher_url(cfg=None):
-    url = (((cfg or {}).get("email_verify") or {}).get("reacher_url") or DEFAULT_URL).rstrip("/")
+    url = (os.environ.get("REACHER_URL") or ((cfg or {}).get("email_verify") or {}).get("reacher_url") or DEFAULT_URL).rstrip("/")
     p = urlsplit(url)
     if p.scheme not in ("http", "https") or not p.hostname:
         raise ValueError("email_verify.reacher_url must be an http(s) URL")

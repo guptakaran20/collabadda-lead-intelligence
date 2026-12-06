@@ -1,0 +1,37 @@
+# One command: docker compose up -d --build   then open http://localhost:3000
+# Ports are bound to 127.0.0.1 only: there is no login, so never expose them to the internet.
+services:
+  backend:
+    build: ./lead-agent
+    restart: unless-stopped
+    environment:
+      LEADAGENT_ALLOWED_HOSTS: backend
+      REACHER_URL: http://reacher:8080
+    env_file:
+      - path: ./lead-agent/.env
+        required: false
+    volumes:
+      - leads-data:/app/data
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
+
+  dashboard:
+    build:
+      context: ./dashboard
+      args:
+        API_URL: http://backend:8000
+    restart: unless-stopped
+    depends_on: [backend]
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-3000}:3000"
+
+  # Optional email verifier. Start with: docker compose --profile reacher up -d
+  reacher:
+    image: reacherhq/backend:latest
+    profiles: [reacher]
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  leads-data:

@@ -56,6 +56,25 @@ jobs:
       - name: Build
         run: npm run build
 
+  docker:
+    name: Docker images build + smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: docker compose build
+      - name: Start and check
+        run: |
+          docker compose up -d
+          for i in $(seq 1 30); do curl -fs http://127.0.0.1:3000/api/agents >/dev/null && break; sleep 3; done
+          curl -fsS http://127.0.0.1:8000/api/agents | head -c 300; echo
+          curl -fsS -o /dev/null -w "dashboard %{http_code}
+" http://127.0.0.1:3000/
+          curl -fsS http://127.0.0.1:3000/api/agents | head -c 300; echo
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+
   secrets:
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
