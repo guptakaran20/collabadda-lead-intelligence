@@ -1,0 +1,49 @@
+# Lead agent config
+default_region: IN            # phone parsing region (ISO country code)
+
+target_countries:             # Wikidata country QIDs (company country, P17)
+  - {qid: Q668, name: India}
+
+industries:                   # Wikidata industry QIDs (exact match; add sub-industry QIDs explicitly if needed)
+  - {qid: Q12752882, name: Cosmetics / beauty}
+  - {qid: Q11828862, name: Fashion / apparel}
+  - {qid: Q540912,   name: Food industry}
+  - {qid: Q4899370,  name: Beverage industry}
+  - {qid: Q581105,   name: Consumer electronics}
+  - {qid: Q16319025, name: Fintech}
+  - {qid: Q484847,   name: E-commerce}
+  - {qid: Q126793,   name: Retail}
+  - {qid: Q1187656,  name: FMCG}
+
+osm:
+  enabled: false              # Overpass shop discovery, off by default
+  country_name: India
+  cities: [Mumbai, Delhi, Bengaluru]
+
+instagram:
+  min_interval_seconds: 20    # Business Discovery calls: ~1 per 20s (sleeps 5 min if API usage > 80%)
+
+limits:
+  discover: 200
+  crawl: 200
+  concurrency: 30             # domains crawled in parallel (each domain still gets min_delay_seconds between its pages)
+  min_delay_seconds: 1.0      # per-domain delay between requests
+
+smtp_verify:                  # RCPT-only mailbox checks on port 25 (never sends DATA). OFF by default.
+  enabled: false              # or pass --yes to `verify-emails`
+  helo: null                  # EHLO hostname; null = this machine's FQDN
+  mail_from: ""               # "" = null sender MAIL FROM:<>; or a verify address you own
+  daily_cap: 500              # max RCPT checks per UTC day
+  concurrency: 3
+  global_interval: 2.0        # seconds between connections (any domain)
+  cache_days: 30
+
+email_verify:                # which engine verify-emails uses (still gated by smtp_verify.enabled)
+  backend: builtin            # builtin | reacher  (reacher = self-hosted docker/reacher, still uses port 25 from this machine)
+  reacher_url: http://127.0.0.1:8080
+
+ai:                           # AI lead classification (keys live in .env, never here)
+  gemini_model: gemini-2.5-flash-lite   # falls back to gemini-2.0-flash-lite, gemini-flash-latest on model-not-found
+  ollama_model: qwen3:4b
+  requests_per_minute: 8      # client-side free-tier limiter
+  requests_per_day: 450

@@ -1,0 +1,16 @@
+httpx
+beautifulsoup4
+phonenumbers
+fastapi
+uvicorn
+jinja2
+pyyaml
+anthropic
+extruct
+tldextract
+rapidfuzz
+email-validator
+dnspython
+selectolax
+playwright
+python-dotenv
