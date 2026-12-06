@@ -1,0 +1,11 @@
+# Self-hosted Reacher (github.com/reacherhq/check-if-email-exists, MIT license).
+# Start:  docker compose -f docker/reacher/docker-compose.yml up -d
+# It listens on 127.0.0.1 only. NOTE: Reacher itself opens outbound port 25 connections to recipients' mail
+# servers from THIS machine (RCPT TO only, no DATA) - same caution as the built-in verifier.
+services:
+  reacher:
+    image: reacherhq/backend:latest
+    container_name: leadagent-reacher
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
