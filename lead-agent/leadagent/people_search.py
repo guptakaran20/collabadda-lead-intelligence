@@ -1,4 +1,4 @@
-"""Opt-in people lookup through OFFICIAL search APIs only (Google Programmable Search or Brave Search, free tiers).
+"""Opt-in people lookup through OFFICIAL search APIs only (Tavily, Brave Search or Google Programmable Search).
 We never fetch linkedin.com: only the search API's JSON (title / snippet / url) is read, and the /in/ URL is stored as
 the person's source link. One query per lead, best leads first, with a daily cap."""
 import os
@@ -12,13 +12,15 @@ from .people import classify_title, normalize_li, other_brand_title, valid_perso
 
 GOOGLE_URL = "https://www.googleapis.com/customsearch/v1"
 BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
-DEFAULT_CAP = {"google": 90, "brave": 60}
+TAVILY_URL = "https://api.tavily.com/search"
+DEFAULT_CAP = {"google": 90, "brave": 30, "tavily": 30}  # Brave $5/month and Tavily 1000 credits/month free
 RESEARCH_DAYS = 90
 HOW_TO = ("people-search is off: no search API key is set. Add ONE of these to lead-agent/.env (free tiers):\n"
+          "  TAVILY_API_KEY                  Tavily, 1000 free credits/month, no card (https://app.tavily.com)\n"
           "  GOOGLE_CSE_KEY + GOOGLE_CSE_CX  Google Programmable Search, 100 free queries/day "
           "(https://programmablesearchengine.google.com , enable 'search the entire web')\n"
-          "  BRAVE_SEARCH_KEY                Brave Search API, ~2000 free queries/month (https://brave.com/search/api/)\n"
-          "Optional: PEOPLE_SEARCH_DAILY_CAP (default 90 Google / 60 Brave).")
+          "  BRAVE_SEARCH_KEY                Brave Search API, $5 free credit/month (~1000 queries) (https://brave.com/search/api/)\n"
+          "Optional: PEOPLE_SEARCH_DAILY_CAP (default 30 Tavily / 30 Brave / 90 Google).")
 
 
 class RateLimited(Exception):
@@ -38,8 +40,10 @@ def pick_provider(provider=None, env=None):
     env = os.environ if env is None else env
     g = {"key": env.get("GOOGLE_CSE_KEY", "").strip(), "cx": env.get("GOOGLE_CSE_CX", "").strip()}
     b = {"key": env.get("BRAVE_SEARCH_KEY", "").strip()}
-    options = {"google": g if g["key"] and g["cx"] else None, "brave": b if b["key"] else None}
-    for name in ([provider] if provider else ["google", "brave"]):
+    t = {"key": env.get("TAVILY_API_KEY", "").strip()}
+    options = {"google": g if g["key"] and g["cx"] else None, "brave": b if b["key"] else None,
+               "tavily": t if t["key"] else None}
+    for name in ([provider] if provider else ["tavily", "brave", "google"]):
         if options.get(name):
             return name, options[name]
     return None
@@ -142,13 +146,30 @@ def _default_get(url, params, headers):
     return r.status_code, (r.json() if r.status_code == 200 else {})
 
 
-def build_query(brand):
+def _default_post(url, body, headers):
+    import httpx
+    r = httpx.post(url, json=body, headers=headers, timeout=30)
+    return r.status_code, (r.json() if r.status_code == 200 else {})
+
+
+def build_query(brand, provider=None):
+    if provider == "tavily":  # no site: operator; the domain filter goes in include_domains
+        return f'"{brand}" ("influencer marketing" OR "social media" OR "brand manager" OR "marketing") LinkedIn'
     return ('site:linkedin.com/in ("influencer marketing" OR "social media" OR "brand manager" OR "marketing") '
             f'"{brand}"')
 
 
 def search(provider, creds, query, http=None):
     """-> [(title, snippet, url)]. Raises RateLimited on HTTP 429 / quota 403 from Google."""
+    if provider == "tavily":
+        status, data = (http or _default_post)(
+            TAVILY_URL, {"query": query, "max_results": 10, "search_depth": "basic", "include_domains": ["linkedin.com"]},
+            {"Authorization": f"Bearer {creds['key']}", "Content-Type": "application/json"})
+        if status in (429, 432, 433):  # 432 / 433 = monthly plan or pay-as-you-go credit limit reached
+            raise RateLimited()
+        if status != 200:
+            raise RuntimeError(f"search API HTTP {status}")
+        return [(i.get("title"), i.get("content"), i.get("url")) for i in data.get("results", [])]
     http = http or _default_get
     if provider == "google":
         status, data = http(GOOGLE_URL, {"key": creds["key"], "cx": creds["cx"], "q": query, "num": 10}, {})
@@ -191,16 +212,16 @@ def run(conn, limit=None, provider=None, dry_run=False, http=None, env=None):
     new_leads, errors = set(), 0
     for lead in leads:
         if dry_run:
-            print(f"  would search: {build_query(lead['name'])}   ({lead['domain']})")
+            print(f"  would search: {build_query(lead['name'], name)}   ({lead['domain']})")
             out["searched"] += 1
             continue
         if used_today(conn) >= cap:
             out["stopped"] = f"daily cap {cap} reached"
             break
         try:
-            hits = search(name, creds, build_query(lead["name"]), http)
+            hits = search(name, creds, build_query(lead["name"], name), http)
         except RateLimited:
-            out["stopped"] = "HTTP 429 from the search API"
+            out["stopped"] = "HTTP 429 / credit limit from the search API"
             break
         except Exception as e:  # noqa: BLE001 - network / API errors must not kill the run
             errors += 1

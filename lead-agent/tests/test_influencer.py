@@ -167,6 +167,28 @@ class Search(unittest.TestCase):
             self.assertIsNone(ps.run(self.conn, env={}))
         self.assertIn("GOOGLE_CSE_KEY", buf.getvalue())
         self.assertIn("BRAVE_SEARCH_KEY", buf.getvalue())
+        self.assertIn("TAVILY_API_KEY", buf.getvalue())
+
+    def test_tavily_provider(self):
+        calls = []
+
+        def http(url, body, headers):
+            calls.append((url, body, headers))
+            return 200, {"results": [
+                {"title": "Riya Shah - Influencer Marketing Manager - Glow | LinkedIn",
+                 "url": "https://in.linkedin.com/in/riya-shah-9", "content": "Glow, Mumbai"},
+                {"title": "Amit Rao - Brand Manager - OtherCo | LinkedIn",
+                 "url": "https://www.linkedin.com/in/amit-rao", "content": ""}]}
+        self.env = {"TAVILY_API_KEY": "tvly-x", "BRAVE_SEARCH_KEY": "k"}
+        self.assertEqual(ps.pick_provider(env=self.env)[0], "tavily")  # preferred when several keys are set
+        out = self.run_ps(limit=1, http=http)
+        self.assertEqual(calls[0][0], ps.TAVILY_URL)
+        self.assertEqual(calls[0][1]["include_domains"], ["linkedin.com"])
+        self.assertIn('"Glow"', calls[0][1]["query"])
+        self.assertEqual(calls[0][2]["Authorization"], "Bearer tvly-x")
+        self.assertEqual(out["people_added"], 1)
+        out = self.run_ps(http=lambda u, b, h: (432, {}))
+        self.assertIn("credit limit", out["stopped"])
 
     def test_saves_people_and_orders_hot_first(self):
         http = FakeHttp()

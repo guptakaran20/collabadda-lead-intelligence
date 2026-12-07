@@ -191,7 +191,7 @@ def main(argv=None):
     p.add_argument("--stop-on-error", action="store_true", help="abort at the first failed step (default: continue)")
     p = sub.add_parser("people-search", help="find marketing / influencer people via Google CSE or Brave search API (opt-in)")
     p.add_argument("--limit", type=int, default=None, help="max leads to search this run")
-    p.add_argument("--provider", choices=["google", "brave"], default=None)
+    p.add_argument("--provider", choices=["tavily", "brave", "google"], default=None)
     p.add_argument("--dry-run", action="store_true", help="list the queries only; no API calls, nothing saved")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
