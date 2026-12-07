@@ -103,7 +103,9 @@ Command line (from `lead-agent\`):
 - [x] `discovery recheck [--reason blocked|nostore|notindian] [--dry-run]` + full reject-bucket breakdown in `discovery status`
 - [ ] Finish the Common Crawl queue (last run: 25,961 of 48,528 checked, 771 qualified ≈ 3%)
 - [ ] Run the Gemini pass on `needs_ai` candidates regularly (pipeline step exists)
-- [ ] More public directories / startup lists (legal, ToS-safe only)
+- [x] Brand-name lists → official website finder: Shark Tank India (Wikipedia /wiki/ pages, ~860 pitches) + Purplle brand sitemap (500); `brands fetch|resolve|status`, pipeline step "Brand lists". Live dry run: 36/60 names found (60%)
+- [x] Checked & ruled out (robots/bot walls): Nykaa, Ajio, Meesho, Blinkit, Tira; Myntra disallows /brand/; Tata CLiQ / FirstCry have no brand list
+- [ ] More brand-name lists (HealthKart top brands, Inc42 / YourStory D2C lists via `brands fetch --file`)
 - [ ] Targeted search mode ("skincare brands in Mumbai")
 - [ ] Re-score leads with the tuned AI prompt (fit scores clustered at 95 before)
 - [ ] **Scale to 5,000 → 10,000 leads** (scheduled daily runs)

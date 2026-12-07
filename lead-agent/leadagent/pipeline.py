@@ -17,6 +17,7 @@ ENGINES = ("scrapy", "builtin")
 STEPS = [
     {"key": "discover_wikidata", "label": "Wikidata discovery", "group": "Discover", "opts": []},
     {"key": "discover_csv", "label": "Brands CSV import", "group": "Discover", "opts": []},
+    {"key": "discover_brandlists", "label": "Brand lists (Shark Tank, Purplle)", "group": "Discover", "opts": ["brand_limit"]},
     {"key": "discover_commoncrawl", "label": "Common Crawl discovery", "group": "Discover", "opts": ["cc_candidates", "tld"]},
     {"key": "ai_brand_check", "label": "AI brand check", "group": "AI", "opts": ["ai_limit"]},
     {"key": "crawl", "label": "Read websites", "group": "Read & enrich", "opts": ["engine", "crawl_limit"]},
@@ -34,18 +35,20 @@ LABELS = {s["key"]: s["label"] for s in STEPS}
 
 INT_OPTS = {"cc_candidates": (1, 100000), "ai_limit": (1, 100000), "crawl_limit": (1, 100000),
             "verify_limit": (1, 100000), "recrawl_days": (1, 3650),
-            "search_limit": (1, 10000)}
+            "search_limit": (1, 10000), "brand_limit": (1, 5000)}
 
 PRESETS = {
     "full": {"label": "Full (recommended)",
-             "params": {"steps": ["discover_wikidata", "discover_csv", "discover_commoncrawl", "ai_brand_check", "crawl",
+             "params": {"steps": ["discover_wikidata", "discover_csv", "discover_brandlists", "discover_commoncrawl",
+                                  "ai_brand_check", "crawl",
                                   "retry_failed", "company", "people", "ai_score"],
-                        "engine": "scrapy", "cc_candidates": 500, "tld": "in,com", "ai_limit": 100}},
+                        "engine": "scrapy", "cc_candidates": 500, "tld": "in,com", "ai_limit": 100, "brand_limit": 200}},
     "quick": {"label": "Quick refresh",
               "params": {"steps": ["crawl", "company", "people", "ai_score"], "engine": "scrapy", "ai_limit": 100}},
     "discovery": {"label": "Discovery only",
-                  "params": {"steps": ["discover_wikidata", "discover_csv", "discover_commoncrawl", "ai_brand_check"],
-                             "cc_candidates": 500, "tld": "in,com", "ai_limit": 100}},
+                  "params": {"steps": ["discover_wikidata", "discover_csv", "discover_brandlists", "discover_commoncrawl",
+                                       "ai_brand_check"],
+                             "cc_candidates": 500, "tld": "in,com", "ai_limit": 100, "brand_limit": 200}},
 }
 
 
@@ -105,7 +108,7 @@ def to_argv(clean):
     argv = ["pipeline", "--steps", ",".join(clean["steps"])]
     flags = {"engine": "--engine", "tld": "--tld", "cc_candidates": "--cc-candidates", "ai_limit": "--ai-limit",
              "crawl_limit": "--crawl-limit", "verify_limit": "--verify-limit", "recrawl_days": "--recrawl-days",
-             "search_limit": "--search-limit"}
+             "search_limit": "--search-limit", "brand_limit": "--brand-limit"}
     for k, f in flags.items():
         if k in clean:
             argv += [f, str(clean[k])]
@@ -132,6 +135,13 @@ def _s_wikidata(c):
 
 def _s_csv(c):
     c.cli.cmd_discover(c.conn, c.cfg, None, ["csv"])
+
+
+def _s_brandlists(c):
+    from . import brandfinder
+    from .sources import brandlists
+    brandlists.fetch_due(c.conn)
+    brandfinder.resolve(c.conn, c.opts.get("brand_limit") or 200)
 
 
 def _s_commoncrawl(c):
@@ -221,7 +231,8 @@ def _s_recrawl(c):
     c.cli.cmd_recrawl(c.conn, c.cfg, c.opts.get("recrawl_days", 30), c.opts.get("crawl_limit"))
 
 
-STEP_FUNCS = {"discover_wikidata": _s_wikidata, "discover_csv": _s_csv, "discover_commoncrawl": _s_commoncrawl,
+STEP_FUNCS = {"discover_wikidata": _s_wikidata, "discover_csv": _s_csv, "discover_brandlists": _s_brandlists,
+              "discover_commoncrawl": _s_commoncrawl,
               "ai_brand_check": _s_ai_brand, "crawl": _s_crawl, "retry_failed": _s_retry, "company": _s_company,
               "people": _s_people, "people_search": _s_people_search, "ai_score": _s_score, "verify_emails": _s_verify, "instagram": _s_instagram,
               "recrawl_old": _s_recrawl}

@@ -58,3 +58,25 @@ sample at substantial complexity. Revisit with `duckdb` httpfs filtering on `url
 
   `--dry-run` writes nothing; it prints checked / newly qualified / by type / still-rejected-by-reason, so measure on ~200 first.
 - `status` now prints reject buckets (dns dead, blocked, robots, no store, not indian, excluded keyword, needs_ai, other) and unchecked count.
+
+## Brand-name lists (Shark Tank India, Purplle, file)
+Common Crawl's generic domain list is only ~3% brands, so this source starts from lists of brand NAMES and finds each official site.
+- **Sources**: Shark Tank India seasons 1-5 (Wikipedia `/wiki/Shark_Tank_India_season_N` HTML tables; name, product description, city; non-D2C
+  pitches like apps/software/platforms are stored as `skipped`), Purplle brand sitemap (`/sitemap/products/product-brands.xml`, ~500 slugs,
+  category beauty/skincare; brand pages themselves are never fetched), or `--file` (.txt one name per line, or .csv with `name` and optional
+  `website,category,city,description`; a given website is verified instead of guessed).
+- **robots notes**: Nykaa, Ajio, Meesho, Blinkit and Tira block bots and Myntra disallows `/brand/`, so they are not used. Wikipedia disallows
+  `/w/` and `/api/`, so only normal `/wiki/` pages are read. All fetches go through `net.Fetcher` (robots.txt, per-host delay, honest UA).
+- **Resolve**: guesses `name.in/.com/.co.in`, hyphenated, `<name>india.com`, `get/try<name>.com` (max 8), fetches homepages, and only creates a
+  lead when the page is not parked, shows the brand name (title / og:site_name / h1 / description), has an India signal (`.in`, or Shark Tank
+  source) and does not match the exclude words. Leads keep source `sharktank` / `purplle` / `brandfile` and the list page as source link.
+- **Commands**:
+
+      python -m leadagent brands fetch [sharktank|purplle|all] [--file names.csv]
+      python -m leadagent brands resolve [--limit 200] [--search N] [--dry-run]
+      python -m leadagent brands status
+
+  Pipeline step `discover_brandlists` (option "Brand names", default 200) re-fetches the lists at most every 7 days, then resolves.
+- **Tavily budget**: `--search N` runs ONE `"<name>" official website India` query per unresolved name (default 0 = off). It has its own counter
+  (`brand_search_used:<date>`, cap `BRAND_SEARCH_DAILY_CAP`, default 10) but Tavily's free 1000 credits/month are shared with people-search
+  (30/day), so keep it small.

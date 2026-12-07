@@ -8,16 +8,16 @@ import { send, useApi, type J } from "@/lib/api";
 const GROUPS = ["Discover", "Read & enrich", "AI", "Verify & social"];
 const OPT_LABEL: Record<string, string> = {
   engine: "Engine", tld: "TLDs", cc_candidates: "Candidates", ai_limit: "AI limit", crawl_limit: "Leads / step",
-  verify_limit: "Verify limit", recrawl_days: "Older than (days)", search_limit: "Leads to search",
+  verify_limit: "Verify limit", recrawl_days: "Older than (days)", search_limit: "Leads to search", brand_limit: "Brand names",
 };
 const OPT_HINT: Record<string, string> = {
-  cc_candidates: "500", ai_limit: "100", crawl_limit: "default", verify_limit: "100", recrawl_days: "30", search_limit: "50",
+  cc_candidates: "500", ai_limit: "100", crawl_limit: "default", verify_limit: "100", recrawl_days: "30", search_limit: "50", brand_limit: "200",
 };
 const OPT_TITLE: Record<string, string> = {
   crawl_limit: "Max leads per crawl / retry / company / people / re-check step (blank = config default)",
   ai_limit: "Max leads sent to the AI provider (AI brand check + scoring)",
 };
-const DEFAULT_OPTS: J = { engine: "scrapy", tld: "in,com", cc_candidates: 500, ai_limit: 100, crawl_limit: "", verify_limit: "", recrawl_days: 30, search_limit: 50 };
+const DEFAULT_OPTS: J = { engine: "scrapy", tld: "in,com", cc_candidates: 500, ai_limit: 100, crawl_limit: "", verify_limit: "", recrawl_days: 30, search_limit: 50, brand_limit: 200 };
 const WEEKDAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
 export type Cfg = { preset: string; steps: string[]; opts: J };

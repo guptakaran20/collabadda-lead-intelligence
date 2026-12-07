@@ -195,11 +195,18 @@ def build_query(brand, provider=None):
             f'"{brand}"')
 
 
-def search(provider, creds, query, http=None):
-    """-> [(title, snippet, url)]. Raises RateLimited on HTTP 429 / quota 403 from Google."""
+def search(provider, creds, query, http=None, include=None, exclude=None):
+    """-> [(title, snippet, url)]. Raises RateLimited on HTTP 429 / quota 403 from Google.
+    include / exclude (Tavily only): include_domains (default linkedin.com; [] = none) and exclude_domains."""
     if provider == "tavily":
+        body = {"query": query, "max_results": 10, "search_depth": "basic"}
+        inc = ["linkedin.com"] if include is None else include
+        if inc:
+            body["include_domains"] = inc
+        if exclude:
+            body["exclude_domains"] = exclude
         status, data = (http or _default_post)(
-            TAVILY_URL, {"query": query, "max_results": 10, "search_depth": "basic", "include_domains": ["linkedin.com"]},
+            TAVILY_URL, body,
             {"Authorization": f"Bearer {creds['key']}", "Content-Type": "application/json"})
         if status in (429, 432, 433):  # 432 / 433 = monthly plan or pay-as-you-go credit limit reached
             raise RateLimited()

@@ -124,7 +124,7 @@ def cmd_pipeline(conn, cfg, a):
     steps = [x.strip() for x in a.steps.split(",") if x.strip()]
     opts = {k: v for k, v in {"engine": a.engine, "cc_candidates": a.cc_candidates, "tld": a.tld, "ai_limit": a.ai_limit,
                               "crawl_limit": a.crawl_limit, "verify_limit": a.verify_limit,
-                              "recrawl_days": a.recrawl_days, "search_limit": a.search_limit, "verify_backend": a.verify_backend}.items() if v is not None}
+                              "recrawl_days": a.recrawl_days, "search_limit": a.search_limit, "brand_limit": a.brand_limit, "verify_backend": a.verify_backend}.items() if v is not None}
     opts["guesses"] = a.guesses
     try:
         clean = pipelinemod.validate({"steps": steps, **{k: v for k, v in opts.items() if k not in ("guesses", "verify_backend")}})
@@ -136,6 +136,18 @@ def cmd_pipeline(conn, cfg, a):
         return 2
     results = pipelinemod.run(conn, cfg, clean["steps"], opts, a.stop_on_error, cli=sys.modules[__name__])
     return 1 if any(r["status"] == "failed" for r in results) else 0
+
+
+def cmd_brands(conn, a):
+    from . import brandfinder
+    from .sources import brandlists
+    if a.brands_cmd == "fetch":
+        brandlists.fetch_lists(conn, a.which, a.file)
+    elif a.brands_cmd == "resolve":
+        brandfinder.resolve(conn, a.limit, a.search, a.dry_run)
+    else:
+        brandfinder.status(conn)
+    return 0
 
 
 def cmd_stats(conn):
@@ -187,12 +199,23 @@ def main(argv=None):
     p.add_argument("--verify-backend", choices=["builtin", "reacher"], default=None)
     p.add_argument("--recrawl-days", type=int, default=None)
     p.add_argument("--search-limit", type=int, default=None, help="people_search: leads to search (default 50)")
+    p.add_argument("--brand-limit", type=int, default=None, help="discover_brandlists: brand names to resolve (default 200)")
     p.add_argument("--no-guesses", dest="guesses", action="store_false", help="verify_emails: skip pattern guesses")
     p.add_argument("--stop-on-error", action="store_true", help="abort at the first failed step (default: continue)")
     p = sub.add_parser("people-search", help="find marketing / influencer people via Google CSE or Brave search API (opt-in)")
     p.add_argument("--limit", type=int, default=None, help="max leads to search this run")
     p.add_argument("--provider", choices=["tavily", "brave", "google"], default=None)
     p.add_argument("--dry-run", action="store_true", help="list the queries only; no API calls, nothing saved")
+    p = sub.add_parser("brands", help="brand-name lists (Shark Tank India, Purplle, file) -> official websites -> leads")
+    bs = p.add_subparsers(dest="brands_cmd", required=True)
+    q = bs.add_parser("fetch", help="download brand names into the brand_names table")
+    q.add_argument("which", nargs="?", choices=["sharktank", "purplle", "all"], default="all")
+    q.add_argument("--file", help=".txt (one name per line) or .csv (name[,website,category,city,description])")
+    q = bs.add_parser("resolve", help="find + verify each name's official website, add leads")
+    q.add_argument("--limit", type=int, default=200)
+    q.add_argument("--search", type=int, default=0, help="Tavily fallback queries for names not found (default 0 = off)")
+    q.add_argument("--dry-run", action="store_true", help="fetch + verify only; write nothing")
+    bs.add_parser("status", help="counts by source and status, top not_found reasons")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -219,6 +242,8 @@ def main(argv=None):
             print(f"forget: {getattr(e, 'msg', e)}")
             return 1
         return
+    if a.cmd == "brands":
+        return cmd_brands(conn, a)
     if a.cmd == "discover":
         cmd_discover(conn, cfg, a.limit, a.source)
     elif a.cmd == "crawl":
