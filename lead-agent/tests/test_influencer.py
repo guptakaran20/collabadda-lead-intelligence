@@ -123,6 +123,32 @@ class Parsing(unittest.TestCase):
         self.assertIsNone(self.P("Mamaearth - Brand Manager - Mamaearth | LinkedIn"))
         self.assertIsNone(self.P("Riya Shah - Head of HR - Mamaearth | LinkedIn"))
 
+    def test_whole_word_company_match(self):
+        m = ps.company_matches
+        self.assertTrue(m("Mamaearth (Honasa Consumer Ltd)", "Mamaearth", "mamaearth.in"))
+        self.assertTrue(m("Tata Consumer Products Limited", "Tata Consumer Products", "tataconsumer.com"))
+        self.assertTrue(m("boAt Lifestyle", "boAt", "boat-lifestyle.com"))
+        self.assertTrue(m("boAt", "boAt", "boat-lifestyle.com"))
+        self.assertFalse(m("Boatsetter", "boAt", "boat-lifestyle.com"))
+        self.assertFalse(m("Boat House Media", "boAt", "boat-lifestyle.com"))
+        self.assertFalse(m("Plum Creek Timber", "Plum", "plumgoodness.com"))
+        self.assertFalse(m("Mamaearthly Designs", "Mamaearth", "mamaearth.in"))
+
+    def test_short_brand_needs_india_signal(self):
+        boat = dict(b="boAt", d="boat-lifestyle.com")
+        t = "Kayla Henderson - Associate Brand Manager - boAt | LinkedIn"
+        us = "https://www.linkedin.com/in/kayla-henderson"
+        self.assertIsNone(self.P(t, u=us, s="Miami, Florida. Experience: boAt", **boat))
+        self.assertIsNotNone(self.P(t, u=us, s="Mumbai, Maharashtra. Experience: boAt", **boat))
+        self.assertIsNotNone(self.P(t, u="https://in.linkedin.com/in/kayla-h", s="", **boat))
+        # long brand names do not need the extra signal
+        self.assertIsNotNone(self.P("Riya Shah - Brand Manager - Mamaearth | LinkedIn", u=us))
+
+    def test_snippet_fallback_is_whole_word(self):
+        t = "Riya Shah - Influencer Marketing Manager | LinkedIn"
+        self.assertIsNone(self.P(t, s="Worked at Mamaearthly Designs, Mumbai"))
+        self.assertIsNotNone(self.P(t, s="Experience: Mamaearth, Gurugram"))
+
 
 class FakeHttp:
     def __init__(self, status=200):

@@ -83,21 +83,55 @@ def _norm(s):
     return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
 
 
+_INDIA = re.compile(r"\b(?:india|indian|mumbai|bombay|delhi|new delhi|gurgaon|gurugram|noida|bengaluru|bangalore|"
+                    r"hyderabad|chennai|pune|kolkata|ahmedabad|jaipur|chandigarh|kochi|indore|lucknow|surat|"
+                    r"maharashtra|karnataka|haryana|telangana|tamil nadu|kerala|gujarat)\b", re.I)
+
+
+def _tokens(s):
+    return [t for t in re.split(r"[^a-z0-9]+", _CORP.sub(" ", (s or "").lower())) if t]
+
+
+def ambiguous_brand(brand, domain):
+    """Short brand names ("boAt", "Plum", "Wow") collide with ordinary words and other companies."""
+    b = _norm(_CORP.sub(" ", brand or "")) or _norm((domain or "").split(".")[0])
+    return len(b) <= 5
+
+
 def company_matches(text, brand, domain):
-    """Fuzzy: does this company text from a search result refer to our brand?"""
-    cn = _norm(_CORP.sub(" ", text or ""))
-    b = _norm(_CORP.sub(" ", brand or ""))
-    d = _norm((domain or "").split(".")[0])
+    """Does this company text from a search result refer to our brand? Whole-word / prefix match only, so "boAt" no
+    longer matches "Boatsetter" or "Boat House Media"."""
+    ct = _tokens(text)
+    cn = "".join(ct)
     if not cn:
         return False
-    for ref in (b, d):
-        if not ref:
-            continue
-        if cn == ref or (len(ref) >= 4 and ref in cn) or (len(cn) >= 4 and cn in ref):
+    refs = [r for r in (_tokens(brand), _tokens((domain or "").split(".")[0])) if r]
+    for rt in refs:
+        rn = "".join(rt)
+        if cn == rn:
             return True
-        if fuzz.ratio(cn, ref) >= 85:
+        # company text starts with the brand's words: "Mamaearth (Honasa Consumer)" ok; extra trailing words allowed
+        # only when the brand itself has 2+ words or is long enough not to be a common word
+        if ct[:len(rt)] == rt and (len(ct) == len(rt) or len(rt) >= 2 or len(rn) >= 6):
+            return True
+        # spacing / hyphen variants of the domain label: "boat-lifestyle" vs "boAt Lifestyle"
+        if len(rn) >= 6 and any("".join(ct[:k]) == rn for k in range(1, len(ct) + 1)):
+            return True
+        if len(rn) >= 6 and fuzz.ratio(cn, rn) >= 90:
             return True
     return False
+
+
+def india_evidence(title, snippet, url, domain):
+    """Indian LinkedIn subdomain, an Indian place in the result, or the brand's own domain mentioned."""
+    host = (re.match(r"https?://([^/]+)", url or "") or [None, ""])[1].lower()
+    if host.startswith("in.linkedin.com"):
+        return True
+    text = f"{title or ''} {snippet or ''}"
+    if _INDIA.search(text):
+        return True
+    label = (domain or "").split(".")[0].lower()
+    return bool(domain and (domain.lower() in text.lower() or (len(label) >= 6 and label in text.lower())))
 
 
 def parse_result(title, snippet, url, brand, domain):
@@ -123,13 +157,15 @@ def parse_result(title, snippet, url, brand, domain):
         if len(rest) >= 2:
             company = rest[1]
     if company is None:
-        # "Name - Title" only: the brand must then be named in the snippet text
-        sn = _norm(snippet)
-        ok = any(len(ref) >= 4 and ref in sn for ref in (_norm(brand), _norm((domain or "").split(".")[0])))
-        if not ok:
+        # "Name - Title" only: the brand must then be named, as whole words, in the snippet text
+        sn = " " + " ".join(_tokens(snippet)) + " "
+        refs = [" ".join(_tokens(r)) for r in (brand, (domain or "").split(".")[0])]
+        if not any(len(r.replace(" ", "")) >= 4 and f" {r} " in sn for r in refs if r):
             return None
     elif not company_matches(company, brand, domain):
         return None
+    if ambiguous_brand(brand, domain) and not india_evidence(title, snippet, url, domain):
+        return None  # short brand name: also needs an India signal or the brand's domain in the result
     if not job or other_brand_title(job, brand, domain):
         return None
     c = classify_title(job)
