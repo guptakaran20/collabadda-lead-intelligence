@@ -1,6 +1,7 @@
 """JSON API for the Next.js dashboard. Reuses analytics.py; tolerates an empty DB."""
 import csv
 import io
+import json
 import os
 
 from fastapi import APIRouter, HTTPException, Request
@@ -67,8 +68,14 @@ def _funnel(conn, total, ok):
 def _all_facts(conn):
     """lead_facts() for every lead in three queries (same shape as db.lead_facts)."""
     facts = {}
-    for r in conn.execute("SELECT id FROM leads"):
-        facts[r[0]] = {"email": False, "phone": False, "socials": {}, "followers": 0}
+    for r in conn.execute("SELECT id, hot_lead FROM leads"):
+        facts[r[0]] = {"email": False, "phone": False, "socials": {}, "followers": 0, "hot": bool(r[1]),
+                       "influencer_contact": False}
+    for r in conn.execute("SELECT DISTINCT lead_id FROM contacts WHERE type='email' AND role IN "
+                          "('collab','partnerships','marketing') UNION SELECT DISTINCT lead_id FROM people "
+                          "WHERE department='influencer'"):
+        if r[0] in facts:
+            facts[r[0]]["influencer_contact"] = True
     for r in conn.execute("SELECT DISTINCT lead_id, type FROM contacts"):
         if r[0] in facts and r[1] in ("email", "phone"):
             facts[r[0]][r[1]] = True
@@ -169,7 +176,8 @@ def overview():
 
 _SORTS = {"score": "l.score", "name": "l.name COLLATE NOCASE", "first_seen": "l.first_seen", "status": "l.status",
           "followers": "COALESCE(p.followers,-1)", "industry": "l.industry COLLATE NOCASE",
-          "city": "l.city COLLATE NOCASE", "country": "l.country COLLATE NOCASE", "domain": "l.domain COLLATE NOCASE"}
+          "city": "l.city COLLATE NOCASE", "country": "l.country COLLATE NOCASE", "domain": "l.domain COLLATE NOCASE",
+          "hot": "COALESCE(l.hot_lead,0)"}
 
 
 def _build(request):
@@ -189,6 +197,8 @@ def _build(request):
             a.append(typ)
     if truthy("has_instagram"):
         w.append("EXISTS(SELECT 1 FROM socials s WHERE s.lead_id=l.id AND s.platform='instagram')")
+    if truthy("hot"):
+        w.append("l.hot_lead=1")
     if q.get("min_score", "").isdigit():
         w.append("l.score>=?")
         a.append(int(q["min_score"]))
@@ -206,14 +216,24 @@ def _build(request):
 
 
 _SEL = ("SELECT l.id, l.name, l.domain, l.website, l.country, l.city, l.industry, l.score, l.status, l.first_seen, "
-        "p.followers AS followers, p.biography AS ig_bio, "
+        "l.hot_lead, l.influencer_signals, p.followers AS followers, p.biography AS ig_bio, "
         "(SELECT group_concat(value, '|') FROM contacts WHERE lead_id=l.id AND type='email') AS emails, "
         "(SELECT group_concat(value, '|') FROM contacts WHERE lead_id=l.id AND type='phone') AS phones, "
         "(SELECT group_concat(platform || ':' || handle, '|') FROM socials WHERE lead_id=l.id) AS socials ")
 
 
+def _signals(v):
+    try:
+        out = json.loads(v) if v else []
+    except (ValueError, TypeError):
+        return []
+    return [str(x) for x in out] if isinstance(out, list) else []
+
+
 def _lead_row(r):
     d = dict(r)
+    d["hot_lead"] = bool(d.get("hot_lead"))
+    d["influencer_signals"] = _signals(d.get("influencer_signals"))
     d["emails"] = d["emails"].split("|") if d["emails"] else []
     d["phones"] = d["phones"].split("|") if d["phones"] else []
     soc = {}
@@ -286,6 +306,8 @@ def lead(lead_id: int):
         contacts.append(c)
     lead_row = dict(d["lead"])
     lead_row["suppressed"] = sup.lead(lead_row["domain"])
+    lead_row["hot_lead"] = bool(lead_row.get("hot_lead"))
+    lead_row["influencer_signals"] = _signals(lead_row.get("influencer_signals"))
     return {
         "lead": lead_row, "people": people, "best_contacts": best,
         "firmographics": {

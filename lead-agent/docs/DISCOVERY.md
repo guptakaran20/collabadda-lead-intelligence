@@ -42,3 +42,19 @@ sample at substantial complexity. Revisit with `duckdb` httpfs filtering on `url
 - `--tld in,com`: non-.in domains also need Indian signals on the homepage (rupee/INR price, +91 phone, PIN code + Indian city/state,
   India in JSON-LD address, Razorpay/Cashfree/PayU/Shiprocket/GoKwik/PhonePe/Paytm). Top-ranked `.com` domains are mostly global sites, so
   yield is low; use `--random` and a large `--top` (e.g. `commoncrawl --tld com --top 60000`).
+
+## Update: marketplace-only brands, browser fallback, recheck
+- New relaxed rule (in addition to category + own store): category AND (outbound product/brand link on amazon.in, flipkart, nykaa, myntra,
+  ajio, meesho, firstcry, tatacliq, blinkit, zepto, bigbasket, jiomart, instamart, purplle, amzn.to, OR an Instagram profile link
+  AND (Indian payment/shipping signal OR `.in` domain)). Reason `brand (no own store): <cat> + marketplace|instagram`, platform
+  `marketplace-only` / `brand-site`. Non-.in domains still need India signals; a lone category hit with no store/marketplace/instagram is rejected.
+- `--browser` (qualify, commoncrawl; always on for recheck unless `--no-browser`): homepages that fail with http 403/429/503, timeout or
+  ConnectError get one retry in headless Chromium (`browser.BrowserFetcher`: honest UA, robots.txt, rate limit, 3 pages at once).
+  DNS and robots failures are never retried. Needs `playwright install chromium`, otherwise silently skipped.
+- Re-evaluate old rejects (refetches; HTML isn't stored):
+
+      python -m leadagent.discovery recheck --reason blocked|nostore|notindian|all --n 200 --random --dry-run
+      python -m leadagent.discovery recheck --reason all --n 5000        # writes candidates + leads
+
+  `--dry-run` writes nothing; it prints checked / newly qualified / by type / still-rejected-by-reason, so measure on ~200 first.
+- `status` now prints reject buckets (dns dead, blocked, robots, no store, not indian, excluded keyword, needs_ai, other) and unchecked count.

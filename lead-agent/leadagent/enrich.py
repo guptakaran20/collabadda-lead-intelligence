@@ -29,6 +29,9 @@ def rule_breakdown(lead, facts):
         ("Has Facebook / YouTube / X", 4, any(p in soc for p in ("facebook", "youtube", "x"))),
         ("Consumer-facing industry", 20, any(k in hay for k in CONSUMER)),
         ("Has a description", 5, bool(lead["description"])),
+        ("Hot lead: already does influencer marketing", 15, bool(facts.get("hot"))),
+        ("Has collab / partnerships / marketing email or influencer-team person", 10,
+         bool(facts.get("influencer_contact"))),
     ]
     out = [{"rule": r, "points": p if m else 0, "max": p, "met": m} for r, p, m in rows]
     out.append({"rule": "Instagram followers 10k+ (8) / 1k+ (4)", "max": 8,

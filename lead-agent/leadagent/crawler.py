@@ -10,10 +10,11 @@ from .dedupe import normalize_domain
 from .extract import extract_from_html
 from .net import Fetcher
 from .people import PEOPLE_PATH, extract_people, link_li_to_people
+from selectolax.lexbor import LexborHTMLParser
 
 MAX_PAGES = 7
 # (keyword, priority): higher = fetched first
-KEYWORDS = [("contact", 10), ("collab", 9), ("partner", 9), ("influencer", 9), ("advertis", 8), ("about", 8),
+KEYWORDS = [("contact", 10), ("collab", 9), ("partner", 9), ("influencer", 9), ("ambassador", 8), ("creator", 8), ("affiliate", 6), ("advertis", 8), ("about", 8),
             ("founder", 8), ("team", 7), ("leader", 7), ("press", 6), ("media", 6), ("who-we", 6), ("career", 5),
             ("jobs", 5), ("brand", 4), ("connect", 4), ("reach", 4), ("people", 4), ("story", 3)]
 FALLBACKS = ["/contact", "/contact-us", "/about", "/about-us"]
@@ -68,6 +69,20 @@ def _thin(ex):
     return len(ex["text"]) < 250 or len(ex["links"]) < 3
 
 
+def influencer_signals(collected, techs):
+    """Hot-lead evidence from what this crawl already fetched: influencer tooling in the tech list, plus on-site
+    /collab /ambassador /affiliate... pages (fetched URLs + homepage link paths / anchor texts). -> set of labels."""
+    sigs = {t for t in techs if t in tech.INFLUENCER_TOOLS}
+    links = []
+    if collected:
+        try:
+            tree = LexborHTMLParser(collected[0][1])
+            links = [(a.attributes.get("href") or "", a.text(strip=True)[:80]) for a in tree.css("a[href]")]
+        except Exception:
+            links = []
+    return sigs | set(tech.influencer_page_signals([u for u, _, _ in collected[1:]], links))
+
+
 def save_signals(conn, lead, collected):
     """collected: [(url, html, headers)] fetched in this crawl -> tech/platform/ecommerce on the lead + people rows."""
     lead_id, domain, brand = lead["id"], lead["domain"], lead["name"]
@@ -80,15 +95,21 @@ def save_signals(conn, lead, collected):
             pp, li = [], []
         people += pp
         li_all += li
-    row = conn.execute("SELECT tech FROM leads WHERE id=?", (lead_id,)).fetchone()
+    row = conn.execute("SELECT tech, influencer_signals FROM leads WHERE id=?", (lead_id,)).fetchone()
     try:
         old = set(json.loads(row["tech"] or "[]"))
     except ValueError:
         old = set()
     allt = sorted(techs | old)
     blob = collected[0][1] if collected else ""
+    sigs = influencer_signals(collected, allt)
+    try:
+        sigs |= set(json.loads(row["influencer_signals"] or "[]"))
+    except (ValueError, TypeError):
+        pass
     db.update_lead(conn, lead_id, tech=json.dumps(allt), platform=tech.platform_of(allt, blob),
-                   has_ecommerce=int(tech.has_ecommerce(allt, blob)))
+                   has_ecommerce=int(tech.has_ecommerce(allt, blob)),
+                   influencer_signals=json.dumps(sorted(sigs)), hot_lead=int(bool(sigs)))
     for p in link_li_to_people(people, li_all):
         db.add_person(conn, lead_id, p["name"], p.get("title"), p.get("seniority"), p.get("department"),
                       p.get("linkedin_url"), p.get("source"), p.get("source_url"))
@@ -96,16 +117,18 @@ def save_signals(conn, lead, collected):
 
 
 def save_extraction(conn, lead_id, ex, page_url, source):
+    row = conn.execute("SELECT domain FROM leads WHERE id=?", (lead_id,)).fetchone()
+    ld_dom = row["domain"] if row else None  # lets the role classifier spot outside-agency addresses
     ld = ex.get("jsonld")
     if ld:  # structured data first so its contacts carry source "jsonld"
         for e in ld["emails"]:
-            db.add_contact(conn, lead_id, "email", e, page_url, "jsonld")
+            db.add_contact(conn, lead_id, "email", e, page_url, "jsonld", lead_domain=ld_dom)
         for p in ld["phones"]:
             db.add_contact(conn, lead_id, "phone", p, page_url, "jsonld")
         for plat, handle, url in ld["socials"]:
             db.add_social(conn, lead_id, plat, handle, url, "jsonld", page_url)
     for e in ex["emails"]:
-        db.add_contact(conn, lead_id, "email", e, page_url, source)
+        db.add_contact(conn, lead_id, "email", e, page_url, source, lead_domain=ld_dom)
     for p in ex["phones"]:
         db.add_contact(conn, lead_id, "phone", p, page_url, source)
     for plat, handle, url in ex["socials"]:

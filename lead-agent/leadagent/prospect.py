@@ -168,7 +168,7 @@ def remove_item(conn, list_id, item_id):
 
 
 PERSON_SEL = ("SELECT p.id, p.name, p.title, p.seniority, p.department, p.linkedin_url, p.email, p.email_status, "
-              "p.email_confidence, p.lead_id, l.name AS company, l.domain, l.score FROM people p "
+              "p.email_confidence, p.persona_score, p.lead_id, l.name AS company, l.domain, l.score FROM people p "
               "JOIN leads l ON l.id=p.lead_id")
 
 
@@ -309,7 +309,8 @@ def build_linkedin_queue(conn, limit=20, min_score=0, compose=compose_message):
         "SELECT p.id, p.name, p.email, p.lead_id, l.name AS company, l.domain, l.score, l.ai_summary, l.ai_pitch, "
         "EXISTS(SELECT 1 FROM outreach_tasks t WHERE t.person_id=p.id AND t.channel='linkedin') AS queued "
         "FROM people p JOIN leads l ON l.id=p.lead_id WHERE COALESCE(p.linkedin_url,'')!='' AND l.score>=? "
-        "ORDER BY l.score DESC, CASE p.seniority WHEN 'founder' THEN 0 WHEN 'c_level' THEN 1 ELSE 2 END, p.id",
+        "ORDER BY COALESCE(p.persona_score,0) DESC, l.score DESC, "
+        "CASE p.seniority WHEN 'founder' THEN 0 WHEN 'c_level' THEN 1 ELSE 2 END, p.id",
         (min_score,)).fetchall()
     out = {"created": 0, "skipped_suppressed": 0, "skipped_queued": 0}
     for r in rows:

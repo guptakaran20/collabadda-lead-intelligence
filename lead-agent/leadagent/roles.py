@@ -1,12 +1,19 @@
 """Classify an email by its local part into a role + 0-100 outreach priority (Apollo-style "best contact")."""
 import re
 
-ROLES = ["partnerships", "marketing", "collab", "pr", "press", "sales", "hello", "info", "contact", "support",
-         "care", "careers", "hr", "grievance", "legal", "privacy", "personal", "other"]
+ROLES = ["collab", "partnerships", "marketing", "pr", "press", "agency", "sales", "hello", "info", "contact",
+         "support", "care", "careers", "hr", "grievance", "legal", "privacy", "personal", "other"]
 
-PRIORITY = {"partnerships": 95, "collab": 94, "marketing": 92, "pr": 90, "press": 85, "personal": 85, "sales": 70,
-            "hello": 60, "contact": 58, "info": 55, "other": 40, "support": 35, "care": 32, "careers": 10,
-            "hr": 10, "legal": 8, "privacy": 8, "grievance": 5}
+PRIORITY = {"collab": 96, "partnerships": 95, "marketing": 92, "pr": 90, "press": 85, "personal": 85, "sales": 70,
+            "hello": 60, "contact": 58, "info": 55, "agency": 50, "other": 40, "support": 35, "care": 32,
+            "careers": 10, "hr": 10, "legal": 8, "privacy": 8, "grievance": 5}
+
+FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "yahoo.in", "yahoo.co.in", "ymail.com", "outlook.com",
+             "hotmail.com", "live.com", "msn.com", "rediffmail.com", "rediff.com", "icloud.com", "me.com",
+             "mac.com", "proton.me", "protonmail.com", "pm.me", "aol.com", "zoho.com", "zohomail.in", "gmx.com",
+             "mail.com", "yandex.com", "rocketmail.com"}
+# on a foreign domain these are platform/vendor boilerplate (support@shopify.com), not an agency: keep the low role
+_NOT_AGENCY = {"support", "care", "careers", "hr", "grievance", "legal", "privacy"}
 
 # token -> role. Checked in this order (most specific / lowest value first so "hr.careers" is not "marketing").
 _WORDS = [
@@ -55,10 +62,35 @@ def _role_of_word(w):
     return None
 
 
-def classify_role(local, domain=None):
-    """-> (role, priority). `local` may be a full address."""
+def _registered(domain):
+    from .dedupe import normalize_domain
+    return normalize_domain(domain or "") or (domain or "").lower()
+
+
+def is_external_domain(email_domain, lead_domain):
+    """True when the email's domain is neither the lead's (registered-domain compare, same brand label on another
+    TLD counts as the lead's) nor a free-mail provider."""
+    if not email_domain or not lead_domain:
+        return False
+    ed, ld = email_domain.lower().strip(), lead_domain.lower().strip()
+    if ed in FREE_MAIL:
+        return False
+    er, lr = _registered(ed), _registered(ld)
+    return er != lr and er.split(".")[0] != lr.split(".")[0]
+
+
+def classify_role(local, domain=None, lead_domain=None):
+    """-> (role, priority). `local` may be a full address. With `lead_domain`, addresses on a foreign non-free-mail
+    domain are an outside agency / PR firm (role "agency") unless they are support/legal-type boilerplate."""
     if "@" in local:
         local, domain = local.rsplit("@", 1)
+    role, prio = _classify_local(local, domain)
+    if lead_domain and role not in _NOT_AGENCY and is_external_domain(domain, lead_domain):
+        return "agency", PRIORITY["agency"]
+    return role, prio
+
+
+def _classify_local(local, domain=None):
     local = local.lower().strip()
     toks = _tokens(local)
     joined = "".join(toks)

@@ -6,6 +6,7 @@ import yaml
 
 from . import crawler, db, emailfinder, enrich, firmo, pipeline as pipelinemod, settings as appsettings, smtpverify
 from . import people as peoplemod
+from . import people_search
 from .sources import instagram, osm, seed_csv, wikidata
 
 
@@ -123,7 +124,7 @@ def cmd_pipeline(conn, cfg, a):
     steps = [x.strip() for x in a.steps.split(",") if x.strip()]
     opts = {k: v for k, v in {"engine": a.engine, "cc_candidates": a.cc_candidates, "tld": a.tld, "ai_limit": a.ai_limit,
                               "crawl_limit": a.crawl_limit, "verify_limit": a.verify_limit,
-                              "recrawl_days": a.recrawl_days, "verify_backend": a.verify_backend}.items() if v is not None}
+                              "recrawl_days": a.recrawl_days, "search_limit": a.search_limit, "verify_backend": a.verify_backend}.items() if v is not None}
     opts["guesses"] = a.guesses
     try:
         clean = pipelinemod.validate({"steps": steps, **{k: v for k, v in opts.items() if k not in ("guesses", "verify_backend")}})
@@ -185,8 +186,13 @@ def main(argv=None):
     p.add_argument("--verify-limit", type=int, default=None)
     p.add_argument("--verify-backend", choices=["builtin", "reacher"], default=None)
     p.add_argument("--recrawl-days", type=int, default=None)
+    p.add_argument("--search-limit", type=int, default=None, help="people_search: leads to search (default 50)")
     p.add_argument("--no-guesses", dest="guesses", action="store_false", help="verify_emails: skip pattern guesses")
     p.add_argument("--stop-on-error", action="store_true", help="abort at the first failed step (default: continue)")
+    p = sub.add_parser("people-search", help="find marketing / influencer people via Google CSE or Brave search API (opt-in)")
+    p.add_argument("--limit", type=int, default=None, help="max leads to search this run")
+    p.add_argument("--provider", choices=["google", "brave"], default=None)
+    p.add_argument("--dry-run", action="store_true", help="list the queries only; no API calls, nothing saved")
     p = sub.add_parser("serve")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
@@ -219,6 +225,8 @@ def main(argv=None):
         cmd_crawl(conn, cfg, a.limit, a.retry_failed, a.no_browser, a.engine, a.recrawl)
     elif a.cmd == "recrawl":
         cmd_recrawl(conn, cfg, a.older_than_days, a.limit)
+    elif a.cmd == "people-search":
+        people_search.run(conn, a.limit, a.provider, a.dry_run)
     elif a.cmd == "people":
         cmd_prune(conn, a.dry_run) if a.prune else cmd_people(conn, cfg, a.limit)
     elif a.cmd == "enrich-company":

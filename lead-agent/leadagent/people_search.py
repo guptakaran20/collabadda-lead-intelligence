@@ -1,0 +1,239 @@
+"""Opt-in people lookup through OFFICIAL search APIs only (Google Programmable Search or Brave Search, free tiers).
+We never fetch linkedin.com: only the search API's JSON (title / snippet / url) is read, and the /in/ URL is stored as
+the person's source link. One query per lead, best leads first, with a daily cap."""
+import os
+import re
+from datetime import datetime, timedelta, timezone
+
+from rapidfuzz import fuzz
+
+from . import db
+from .people import classify_title, normalize_li, other_brand_title, valid_person_name
+
+GOOGLE_URL = "https://www.googleapis.com/customsearch/v1"
+BRAVE_URL = "https://api.search.brave.com/res/v1/web/search"
+DEFAULT_CAP = {"google": 90, "brave": 60}
+RESEARCH_DAYS = 90
+HOW_TO = ("people-search is off: no search API key is set. Add ONE of these to lead-agent/.env (free tiers):\n"
+          "  GOOGLE_CSE_KEY + GOOGLE_CSE_CX  Google Programmable Search, 100 free queries/day "
+          "(https://programmablesearchengine.google.com , enable 'search the entire web')\n"
+          "  BRAVE_SEARCH_KEY                Brave Search API, ~2000 free queries/month (https://brave.com/search/api/)\n"
+          "Optional: PEOPLE_SEARCH_DAILY_CAP (default 90 Google / 60 Brave).")
+
+
+class RateLimited(Exception):
+    pass
+
+
+def _load_env():
+    try:
+        from dotenv import load_dotenv
+        load_dotenv(db.ROOT / ".env", override=False)
+    except ImportError:
+        pass
+
+
+def pick_provider(provider=None, env=None):
+    """-> (name, credentials dict) or None when no usable key is configured."""
+    env = os.environ if env is None else env
+    g = {"key": env.get("GOOGLE_CSE_KEY", "").strip(), "cx": env.get("GOOGLE_CSE_CX", "").strip()}
+    b = {"key": env.get("BRAVE_SEARCH_KEY", "").strip()}
+    options = {"google": g if g["key"] and g["cx"] else None, "brave": b if b["key"] else None}
+    for name in ([provider] if provider else ["google", "brave"]):
+        if options.get(name):
+            return name, options[name]
+    return None
+
+
+def daily_cap(provider, env=None):
+    env = os.environ if env is None else env
+    try:
+        v = int(env.get("PEOPLE_SEARCH_DAILY_CAP", ""))
+        if v > 0:
+            return v
+    except ValueError:
+        pass
+    return DEFAULT_CAP[provider]
+
+
+def _today():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def used_today(conn):
+    return int(db.get_setting(conn, f"people_search_used:{_today()}", 0) or 0)
+
+
+def _bump(conn):
+    db.set_setting(conn, f"people_search_used:{_today()}", used_today(conn) + 1)
+
+
+# ---- result parsing ----
+_SUFFIX = re.compile(r"\s*[|\-–—·]\s*linkedin\s*$", re.I)
+_PARTS = re.compile(r"\s+[-–—]\s+|\s*\|\s*")
+_AT = re.compile(r"^(.*?)\s+(?:at|@)\s+(.+)$", re.I)
+_CORP = re.compile(r"\b(?:pvt|private|ltd|limited|llp|inc|india|official|co)\b\.?", re.I)
+
+
+def _norm(s):
+    return re.sub(r"[^a-z0-9]+", "", (s or "").lower())
+
+
+def company_matches(text, brand, domain):
+    """Fuzzy: does this company text from a search result refer to our brand?"""
+    cn = _norm(_CORP.sub(" ", text or ""))
+    b = _norm(_CORP.sub(" ", brand or ""))
+    d = _norm((domain or "").split(".")[0])
+    if not cn:
+        return False
+    for ref in (b, d):
+        if not ref:
+            continue
+        if cn == ref or (len(ref) >= 4 and ref in cn) or (len(cn) >= 4 and cn in ref):
+            return True
+        if fuzz.ratio(cn, ref) >= 85:
+            return True
+    return False
+
+
+def parse_result(title, snippet, url, brand, domain):
+    """One search hit -> person dict (name, title, seniority, department, linkedin_url, source, source_url) or None.
+    Accepts only linkedin.com/in/ profiles whose company text matches the brand, with a valid name and a title that
+    classify_title accepts."""
+    li = normalize_li(url or "")
+    if not li:
+        return None
+    parts = [p.strip() for p in _PARTS.split(_SUFFIX.sub("", (title or "").strip())) if p.strip()]
+    if len(parts) < 2:
+        return None
+    name = valid_person_name(parts[0], brand, domain)
+    if not name:
+        return None
+    job, company = None, None
+    rest = parts[1:]
+    m = _AT.match(rest[0])
+    if m:
+        job, company = m.group(1).strip(), m.group(2).strip()
+    else:
+        job = rest[0]
+        if len(rest) >= 2:
+            company = rest[1]
+    if company is None:
+        # "Name - Title" only: the brand must then be named in the snippet text
+        sn = _norm(snippet)
+        ok = any(len(ref) >= 4 and ref in sn for ref in (_norm(brand), _norm((domain or "").split(".")[0])))
+        if not ok:
+            return None
+    elif not company_matches(company, brand, domain):
+        return None
+    if not job or other_brand_title(job, brand, domain):
+        return None
+    c = classify_title(job)
+    if not c:
+        return None
+    return {"name": name, "title": job[:70], "seniority": c[0], "department": c[1], "linkedin_url": li,
+            "source": "search", "source_url": li}
+
+
+# ---- HTTP (official APIs only) ----
+def _default_get(url, params, headers):
+    import httpx
+    r = httpx.get(url, params=params, headers=headers, timeout=20)
+    return r.status_code, (r.json() if r.status_code == 200 else {})
+
+
+def build_query(brand):
+    return ('site:linkedin.com/in ("influencer marketing" OR "social media" OR "brand manager" OR "marketing") '
+            f'"{brand}"')
+
+
+def search(provider, creds, query, http=None):
+    """-> [(title, snippet, url)]. Raises RateLimited on HTTP 429 / quota 403 from Google."""
+    http = http or _default_get
+    if provider == "google":
+        status, data = http(GOOGLE_URL, {"key": creds["key"], "cx": creds["cx"], "q": query, "num": 10}, {})
+        items = [(i.get("title"), i.get("snippet"), i.get("link")) for i in data.get("items", [])]
+    else:
+        status, data = http(BRAVE_URL, {"q": query, "count": 10},
+                            {"X-Subscription-Token": creds["key"], "Accept": "application/json"})
+        items = [(i.get("title"), i.get("description"), i.get("url"))
+                 for i in (data.get("web") or {}).get("results", [])]
+    if status == 429:
+        raise RateLimited()
+    if status != 200:
+        raise RuntimeError(f"search API HTTP {status}")
+    return items
+
+
+def _candidates(conn, limit):
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=RESEARCH_DAYS)).isoformat(timespec="seconds")
+    q = ("SELECT * FROM leads WHERE COALESCE(name,'')!='' AND status!='failed' AND "
+         "(people_searched_at IS NULL OR people_searched_at < ?) "
+         "ORDER BY COALESCE(hot_lead,0) DESC, COALESCE(score,0) DESC, id")
+    rows = conn.execute(q, (cutoff,)).fetchall()
+    return rows[:limit] if limit else rows
+
+
+def run(conn, limit=None, provider=None, dry_run=False, http=None, env=None):
+    """-> {"searched", "people_added", "skipped", "stopped"}. Prints how to enable when no key is set (returns None)."""
+    if env is None:
+        _load_env()
+    picked = pick_provider(provider, env)
+    if not picked:
+        print(HOW_TO)
+        return None
+    name, creds = picked
+    cap = daily_cap(name, env)
+    leads = _candidates(conn, limit)
+    out = {"searched": 0, "people_added": 0, "skipped": 0, "stopped": None}
+    print(f"people-search [{name}]: {len(leads)} leads due, used {used_today(conn)}/{cap} queries today"
+          + (" (dry run)" if dry_run else ""))
+    new_leads, errors = set(), 0
+    for lead in leads:
+        if dry_run:
+            print(f"  would search: {build_query(lead['name'])}   ({lead['domain']})")
+            out["searched"] += 1
+            continue
+        if used_today(conn) >= cap:
+            out["stopped"] = f"daily cap {cap} reached"
+            break
+        try:
+            hits = search(name, creds, build_query(lead["name"]), http)
+        except RateLimited:
+            out["stopped"] = "HTTP 429 from the search API"
+            break
+        except Exception as e:  # noqa: BLE001 - network / API errors must not kill the run
+            errors += 1
+            print(f"  {lead['domain']}: search failed ({type(e).__name__}: {str(e)[:80]})")
+            if errors >= 3:
+                out["stopped"] = "3 search errors in a row"
+                break
+            continue
+        errors = 0
+        _bump(conn)
+        out["searched"] += 1
+        added = 0
+        for title, snippet, url in hits:
+            p = parse_result(title, snippet, url, lead["name"], lead["domain"])
+            if not p:
+                continue
+            if db.add_person(conn, lead["id"], p["name"], p["title"], p["seniority"], p["department"],
+                             p["linkedin_url"], p["source"], p["source_url"]):
+                added += 1
+        conn.execute("UPDATE leads SET people_searched_at=? WHERE id=?", (db.now(), lead["id"]))
+        conn.commit()
+        out["people_added"] += added
+        if added:
+            new_leads.add(lead["id"])
+            print(f"  {lead['domain']}: +{added} people")
+    if new_leads:
+        try:
+            from . import emailfinder
+            res = emailfinder.find_emails_for_people(conn, new_leads)
+            print(f"people-search: email finder {res}")
+        except Exception as e:  # noqa: BLE001 - guessing is a bonus; never fail the search for it
+            print(f"people-search: email finder skipped ({type(e).__name__})")
+    if out["stopped"]:
+        print(f"people-search: stopped - {out['stopped']}")
+    print(f"people-search: {out['searched']} leads searched, {out['people_added']} people added")
+    return out

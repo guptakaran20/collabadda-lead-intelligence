@@ -146,11 +146,14 @@ def upsert_lead(conn, domain, source_name=None, source_ref=None, **fields):
     return lead_id, created
 
 
-def add_contact(conn, lead_id, type_, value, source_url, source=None):
+def add_contact(conn, lead_id, type_, value, source_url, source=None, lead_domain=None):
     role = prio = None
     if type_ == "email":
         from .roles import classify_role
-        role, prio = classify_role(value)
+        if lead_domain is None:
+            r = conn.execute("SELECT domain FROM leads WHERE id=?", (lead_id,)).fetchone()
+            lead_domain = r["domain"] if r else None
+        role, prio = classify_role(value, lead_domain=lead_domain)
     conn.execute("INSERT OR IGNORE INTO contacts(lead_id,type,value,source_url,source,found_at,role,priority) "
                  "VALUES(?,?,?,?,?,?,?,?)", (lead_id, type_, value, source_url, source, now(), role, prio))
 
@@ -206,8 +209,13 @@ def lead_facts(conn, lead_id):
     s = {r["platform"]: 1 for r in conn.execute("SELECT DISTINCT platform FROM socials WHERE lead_id=?", (lead_id,))}
     ig = conn.execute("SELECT followers FROM instagram_profiles WHERE lead_id=? AND status='ok' LIMIT 1",
                       (lead_id,)).fetchone()
+    hot = conn.execute("SELECT hot_lead FROM leads WHERE id=?", (lead_id,)).fetchone()
+    inf = conn.execute("SELECT 1 FROM contacts WHERE lead_id=? AND type='email' AND role IN ('collab','partnerships',"
+                       "'marketing') UNION SELECT 1 FROM people WHERE lead_id=? AND department='influencer' LIMIT 1",
+                       (lead_id, lead_id)).fetchone()
     return {"email": "email" in c, "phone": "phone" in c, "socials": s,
-            "followers": ig["followers"] if ig and ig["followers"] else 0}
+            "followers": ig["followers"] if ig and ig["followers"] else 0,
+            "hot": bool(hot and hot["hot_lead"]), "influencer_contact": bool(inf)}
 
 
 def instagram_handles_pending(conn, limit=None):
@@ -262,6 +270,8 @@ def _where(f):
             a.append(typ)
     if f.get("has_instagram"):
         w.append("EXISTS(SELECT 1 FROM socials s WHERE s.lead_id=l.id AND s.platform='instagram')")
+    if f.get("hot"):
+        w.append("l.hot_lead=1")
     if f.get("min_score"):
         w.append("l.score>=?")
         a.append(int(f["min_score"]))
@@ -375,7 +385,8 @@ CREATE INDEX IF NOT EXISTS idx_outreach_status ON outreach_tasks(status);
 _LEAD_COLS = {"founded_year": "INTEGER", "employees": "INTEGER", "hq_city": "TEXT", "linkedin_company_url": "TEXT",
               "tech": "TEXT", "has_ecommerce": "INTEGER", "platform": "TEXT", "last_enriched_at": "TEXT",
               "people_checked_at": "TEXT", "ai_is_consumer": "INTEGER", "ai_influencer": "INTEGER",
-              "ai_fit": "INTEGER", "ai_pitch": "TEXT", "ai_provider": "TEXT", "ai_scored_at": "TEXT"}
+              "ai_fit": "INTEGER", "ai_pitch": "TEXT", "ai_provider": "TEXT", "ai_scored_at": "TEXT",
+              "influencer_signals": "TEXT", "hot_lead": "INTEGER", "people_searched_at": "TEXT"}
 _CONTACT_COLS = {"role": "TEXT", "priority": "INTEGER", "smtp_status": "TEXT", "smtp_code": "INTEGER",
                  "smtp_checked_at": "TEXT", "verify_source": "TEXT"}
 
@@ -394,17 +405,56 @@ def migrate_v2(conn):
     conn.executescript(SCHEMA_V2)
     _add_cols(conn, "leads", _LEAD_COLS)
     _add_cols(conn, "contacts", _CONTACT_COLS)
-    _add_cols(conn, "people", {"verify_source": "TEXT"})
+    _add_cols(conn, "people", {"verify_source": "TEXT", "persona_score": "INTEGER"})
     backfill_roles(conn)
+    backfill_personas(conn)
+    backfill_hot(conn)
     conn.commit()
 
 
 def backfill_roles(conn):
+    """Fill missing roles; once per DB, also re-classify every email with its lead's domain (agency role, new
+    priorities)."""
     from .roles import classify_role
-    rows = conn.execute("SELECT id, value FROM contacts WHERE type='email' AND (role IS NULL OR priority IS NULL)").fetchall()
+    q = ("SELECT c.id, c.value, l.domain FROM contacts c JOIN leads l ON l.id=c.lead_id WHERE c.type='email'")
+    if get_setting(conn, "roles_v2_done"):
+        q += " AND (c.role IS NULL OR c.priority IS NULL)"
+    rows = conn.execute(q).fetchall()
     for r in rows:
-        role, prio = classify_role(r["value"])
+        role, prio = classify_role(r["value"], lead_domain=r["domain"])
         conn.execute("UPDATE contacts SET role=?, priority=? WHERE id=?", (role, prio, r["id"]))
+    conn.execute("INSERT INTO settings(key,value) VALUES('roles_v2_done','1') ON CONFLICT(key) DO NOTHING")
+    return len(rows)
+
+
+def backfill_personas(conn):
+    """persona_score for people that have none; titles are re-classified so old 'brand' rows can become 'influencer'."""
+    from .people import classify_title, persona_score
+    rows = conn.execute("SELECT p.id, p.title, p.seniority, p.department, l.employees FROM people p "
+                        "JOIN leads l ON l.id=p.lead_id WHERE p.persona_score IS NULL").fetchall()
+    for r in rows:
+        dept = r["department"]
+        c = classify_title(r["title"]) if r["title"] else None
+        if c and c[1] and dept != "founders":
+            dept = c[1]
+        conn.execute("UPDATE people SET department=?, persona_score=? WHERE id=?",
+                     (dept, persona_score(r["seniority"], dept, r["employees"]), r["id"]))
+    return len(rows)
+
+
+def backfill_hot(conn):
+    """hot_lead / influencer_signals from the stored tech list, for leads crawled before the signal existed."""
+    import json
+    from .tech import INFLUENCER_TOOLS
+    rows = conn.execute("SELECT id, tech FROM leads WHERE influencer_signals IS NULL AND tech IS NOT NULL "
+                        "AND tech!=''").fetchall()
+    for r in rows:
+        try:
+            sig = sorted(t for t in json.loads(r["tech"]) if t in INFLUENCER_TOOLS)
+        except (ValueError, TypeError):
+            sig = []
+        conn.execute("UPDATE leads SET influencer_signals=?, hot_lead=? WHERE id=?",
+                     (json.dumps(sig), int(bool(sig)), r["id"]))
     return len(rows)
 
 
@@ -418,9 +468,10 @@ def add_person(conn, lead_id, name, title=None, seniority=None, department=None,
     """Insert a person; on conflict (lead_id,name) fill empty fields and keep the stronger title."""
     row = conn.execute("SELECT * FROM people WHERE lead_id=? AND name=? COLLATE NOCASE", (lead_id, name)).fetchone()
     if row is None:
-        conn.execute("INSERT INTO people(lead_id,name,title,seniority,department,linkedin_url,source,source_url,found_at)"
-                     " VALUES(?,?,?,?,?,?,?,?,?)",
-                     (lead_id, name, title, seniority, department, linkedin_url, source, source_url, now()))
+        conn.execute("INSERT INTO people(lead_id,name,title,seniority,department,linkedin_url,source,source_url,found_at,"
+                     "persona_score) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                     (lead_id, name, title, seniority, department, linkedin_url, source, source_url, now(),
+                      _persona(conn, lead_id, seniority, department)))
         return True
     upd = {}
     for k, v in (("title", title), ("seniority", seniority), ("department", department),
@@ -429,11 +480,21 @@ def add_person(conn, lead_id, name, title=None, seniority=None, department=None,
             upd[k] = v
     if upd:
         conn.execute(f"UPDATE people SET {', '.join(k + '=?' for k in upd)} WHERE id=?", (*upd.values(), row["id"]))
+        if "seniority" in upd or "department" in upd:
+            conn.execute("UPDATE people SET persona_score=? WHERE id=?",
+                         (_persona(conn, lead_id, upd.get("seniority") or row["seniority"],
+                                   upd.get("department") or row["department"]), row["id"]))
     return False
 
 
+def _persona(conn, lead_id, seniority, department):
+    from .people import persona_score
+    r = conn.execute("SELECT employees FROM leads WHERE id=?", (lead_id,)).fetchone()
+    return persona_score(seniority, department, r["employees"] if r else None)
+
+
 def people_for_lead(conn, lead_id):
-    order = "CASE seniority WHEN 'founder' THEN 0 WHEN 'c_level' THEN 1 WHEN 'vp' THEN 2 WHEN 'head' THEN 3 WHEN 'manager' THEN 4 ELSE 5 END"
+    order = "COALESCE(persona_score,0) DESC, CASE seniority WHEN 'founder' THEN 0 WHEN 'c_level' THEN 1 WHEN 'vp' THEN 2 WHEN 'head' THEN 3 WHEN 'manager' THEN 4 ELSE 5 END"
     return conn.execute(f"SELECT * FROM people WHERE lead_id=? ORDER BY {order}, id", (lead_id,)).fetchall()
 
 

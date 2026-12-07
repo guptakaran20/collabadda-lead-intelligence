@@ -15,7 +15,7 @@ _SAFE_NAME = re.compile(r"[^A-Za-z0-9._-]+")
 ROLE_LABELS = {"partnerships": "Partnerships", "collab": "Collabs", "marketing": "Marketing", "hello": "Hello",
                "info": "Info", "contact": "Contact", "care": "Customer care", "support": "Support",
                "careers": "Careers", "grievance": "Grievance", "privacy": "Privacy", "personal": "Personal",
-               "sales": "Sales", "legal": "Legal", "other": "Other"}
+               "sales": "Sales", "legal": "Legal", "agency": "Agency / PR firm", "other": "Other"}
 
 
 def role_label(role):
@@ -57,7 +57,7 @@ def _csvq(q, key):
 STATUS_GROUPS = {"found": ("found",), "verified": ("verified",), "guess": ("pattern_guess", "catch_all_guess"),
                  "none": ("none", "")}
 PEOPLE_SORTS = {
-    "score": "l.score", "name": "p.name COLLATE NOCASE", "title": "p.title COLLATE NOCASE",
+    "persona": "COALESCE(p.persona_score,0)", "score": "COALESCE(p.persona_score,0)", "name": "p.name COLLATE NOCASE", "title": "p.title COLLATE NOCASE",
     "company": "l.name COLLATE NOCASE", "department": "p.department", "confidence": "p.email_confidence",
     "seniority": "CASE p.seniority WHEN 'founder' THEN 0 WHEN 'c_level' THEN 1 WHEN 'vp' THEN 2 WHEN 'head' THEN 3 "
                  "WHEN 'manager' THEN 4 ELSE 5 END",
@@ -109,7 +109,7 @@ def people(request: Request):
     size = min(max(int(q["page_size"]), 1), 200) if q.get("page_size", "").isdigit() else 25
     conn = _conn()
     base, a = _people_where(q)
-    sort = PEOPLE_SORTS.get(q.get("sort", "score"), PEOPLE_SORTS["score"])
+    sort = PEOPLE_SORTS.get(q.get("sort", "persona"), PEOPLE_SORTS["persona"])
     direction = "ASC" if q.get("dir", "desc").lower() == "asc" else "DESC"
     row = conn.execute(
         "SELECT COUNT(*), SUM(COALESCE(p.email,'')!=''), SUM(p.email_status='verified'), "
@@ -121,8 +121,8 @@ def people(request: Request):
         f"SELECT p.seniority, COUNT(*) {base} GROUP BY 1 ORDER BY 2 DESC", a))
     rows = conn.execute(
         "SELECT p.id, p.name, p.title, p.seniority, p.department, p.linkedin_url, p.email, p.email_status, "
-        "p.email_confidence, p.source, p.lead_id, l.name AS company, l.domain, l.score, l.platform, l.city "
-        f"{base} ORDER BY {sort} {direction}, p.id LIMIT {size} OFFSET {(page - 1) * size}", a).fetchall()
+        "p.email_confidence, p.source, p.persona_score, p.lead_id, l.name AS company, l.domain, l.score, l.platform, l.city "
+        f"{base} ORDER BY {sort} {direction}, l.score {direction}, p.id LIMIT {size} OFFSET {(page - 1) * size}", a).fetchall()
     sup = prospect.Suppressed(conn)
     out_rows = []
     for r in rows:

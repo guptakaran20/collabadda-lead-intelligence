@@ -1,4 +1,4 @@
-"""Phase 2 bulk brand discovery. CLI: python -m leadagent.discovery {commoncrawl|tranco|qualify|status}
+"""Phase 2 bulk brand discovery. CLI: python -m leadagent.discovery {commoncrawl|tranco|qualify|recheck|status}
 Candidates (domain lists from Common Crawl ranks / Tranco) -> cheap homepage qualification -> dedupe.add_lead()."""
 import argparse
 import asyncio
@@ -11,6 +11,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from . import db, dedupe
+from .browser import BrowserFetcher
 from .net import Fetcher
 from .sources import commoncrawl, tranco
 
@@ -80,6 +81,15 @@ INDIA_SIGNALS = [
     ("india-payments", re.compile(r"razorpay|cashfree|payu(?:money|biz)?\.in|checkout\.payu|shiprocket|gokwik|"
                                   r"phonepe|paytm\.com", re.I)),
 ]
+_MKT_HOSTS = (r"amazon\.in|amzn\.to|amzn\.in|flipkart\.com|fkrt\.it|nykaa\.com|myntra\.com|ajio\.com|meesho\.com|"
+              r"firstcry\.com|tatacliq\.com|blinkit\.com|zeptonow\.com|bigbasket\.com|jiomart\.com|purplle\.com|"
+              r"swiggy\.com/instamart|instamart\.swiggy\.com")
+# outbound link to a product/brand page (a path beyond the bare host) on a marketplace
+MARKETPLACE_RE = re.compile(r"""href=["'](?:https?:)?//(?:[\w-]+\.)*(?:""" + _MKT_HOSTS + r""")/[^"'\s]{2,}""", re.I)
+_IG_RE = re.compile(r"""href=["'](?:https?:)?//(?:www\.)?instagram\.com/([A-Za-z0-9_.]{2,30})/?(?=["'?#])""", re.I)
+_IG_NOT_HANDLE = {"p", "reel", "reels", "explore", "share", "stories", "accounts", "tv", "direct", "about", "developer",
+                  "legal", "sharer", "web", "oauth", "privacy", "directory"}
+INDIA_SHIP_RE = re.compile(r"pan[- ]india|across india|all over india|cash on delivery|\bcod\b|made in india", re.I)
 _TITLE = re.compile(r"<title[^>]*>(.*?)</title>", re.I | re.S)
 _META = re.compile(r'<meta[^>]+(?:name|property)=["\'](?:description|og:description|og:title)["\'][^>]*>', re.I)
 _CONTENT = re.compile(r'content=["\'](.*?)["\']', re.I | re.S)
@@ -113,10 +123,22 @@ def indian_signals(html):
     return [n for n, rx in INDIA_SIGNALS if rx.search(html)]
 
 
+def marketplace_signal(html):
+    return bool(MARKETPLACE_RE.search(html))
+
+
+def instagram_handle(html):
+    for m in _IG_RE.finditer(html):
+        if m.group(1).lower() not in _IG_NOT_HANDLE:
+            return m.group(1)
+    return None
+
+
 def classify(domain, html):
     """-> dict(qualified, platform, category, reason, name, description). Pure function, no I/O.
     Qualified = consumer category keyword AND store signal. Borderline -> qualified False, reason 'needs_ai'.
-    Non-.in domains additionally need Indian signals on the homepage."""
+    Relaxed 'brand (no own store)': category AND (marketplace link OR (instagram profile AND (Indian payment/shipping
+    signal OR .in domain))). Non-.in domains additionally need Indian signals on the homepage."""
     d = domain.lower()
     res = {"qualified": False, "platform": None, "category": None, "reason": "", "name": None, "description": None}
     if d.endswith(BAD_SUFFIX):
@@ -150,9 +172,15 @@ def classify(domain, html):
     res["platform"], res["category"] = platform, cat
     store = platform in STRONG or bool(set(signals) & STORE_SIGNALS)
     pf = platform or ("custom-ecommerce" if store else None)
+    market = marketplace_signal(html)
+    insta = instagram_handle(html)
+    pay_ship = bool(INDIA_SHIP_RE.search(html) or any(rx.search(html) for n, rx in INDIA_SIGNALS if n == "india-payments"))
     extra = f" [india: {','.join(indian)}]" if indian else ""
     if cat and store:
         res.update(qualified=True, platform=pf, reason=f"{cat} + {platform or ','.join(signals[:3])}{extra}")
+    elif cat and (market or (insta and (pay_ship or d.endswith(".in")))):
+        res.update(qualified=True, platform="marketplace-only" if market else "brand-site",
+                   reason=f"brand (no own store): {cat} + {'marketplace' if market else 'instagram'}{extra}")
     elif store and platform in STRONG:
         res["reason"] = "needs_ai"  # store without consumer keyword
     elif cat and top[1] >= 2:
@@ -185,7 +213,15 @@ def save_candidates(conn, rows, source):
     return new
 
 
-async def _check(fetcher, domain, sem):
+def needs_browser(err):
+    """Worth one browser retry: http 403/429/503, timeouts, ConnectError. Never dns or robots."""
+    e = err or ""
+    if "robots" in e or "dns" in e or "getaddrinfo" in e or e.startswith("blocked"):
+        return False
+    return e.startswith(("http 403", "http 429", "http 503", "ConnectError")) or "Timeout" in e
+
+
+async def _check(fetcher, domain, sem, browser=None):
     async with sem:
         r = None
         for host in (domain, "www." + domain):
@@ -194,20 +230,30 @@ async def _check(fetcher, domain, sem):
                 return r
             if r.error and ("robots" in r.error or "http 4" in r.error):
                 break
+        if browser is not None and r is not None and needs_browser(r.error):
+            br = await browser.fetch(f"https://{domain}/")
+            if br.text:
+                return br
         return r
 
 
-async def _qualify(conn, rows, c, source):
+async def _qualify(conn, rows, c, source, use_browser=False, dry_run=False, collect=None):
+    """Fetch + classify rows. dry_run: write nothing. collect: list that receives (domain, result|None, error)."""
     q = c.get("qualify", {})
     f = Fetcher(min_delay=q.get("min_delay_seconds", 1.0), timeout=q.get("timeout_seconds", 12),
                 max_bytes=q.get("max_bytes", 600000))
+    bf = None
+    if use_browser:
+        bf = BrowserFetcher(f, concurrency=q.get("browser_concurrency", 3))
+        if not await bf.start():
+            bf = None
     sem = asyncio.Semaphore(q.get("concurrency", 20))
     stats = Counter()
     t0 = time.time()
 
     async def one(row):
         dom = row["domain"]
-        r = await _check(f, dom, sem)
+        r = await _check(f, dom, sem, bf)
         if not r.text:
             return dom, None, r.error or "empty"
         final = dedupe.normalize_domain(urlsplit(r.url).hostname or "")
@@ -217,37 +263,47 @@ async def _qualify(conn, rows, c, source):
 
     tasks = [asyncio.create_task(one(r)) for r in rows]
     done = 0
-    for fut in asyncio.as_completed(tasks):
-        dom, res, err = await fut
-        lead_id = None
-        if res is None:
-            conn.execute("UPDATE discovery_candidates SET checked_at=?,qualified=0,reason=? WHERE domain=?",
-                         (db.now(), f"fetch failed: {err}"[:200], dom))
-            stats["fetch_failed"] += 1
-        else:
-            if res["reason"] == "needs_ai":
-                stats["needs_ai"] += 1
-            if res["qualified"]:
-                lead_id, created = dedupe.add_lead(
-                    conn, dom, source, "discovery", name=res["name"], country="India",
-                    industry=res["category"], description=res["description"])
-                stats["added" if created else "already_lead"] += 1
-                stats["qualified"] += 1
-            conn.execute("UPDATE discovery_candidates SET checked_at=?,qualified=?,platform=?,category=?,reason=?,lead_id=?"
-                         " WHERE domain=?", (db.now(), int(res["qualified"]), res["platform"], res["category"],
-                                             res["reason"], lead_id, dom))
-        conn.commit()
-        stats["checked"] += 1
-        done += 1
-        if done % 50 == 0:
-            print(f"  {done}/{len(rows)} checked, {stats['qualified']} qualified, "
-                  f"{done / (time.time() - t0) * 60:.0f} domains/min", flush=True)
-    await f.close()
+    try:
+        for fut in asyncio.as_completed(tasks):
+            dom, res, err = await fut
+            if collect is not None:
+                collect.append((dom, res, err))
+            lead_id = None
+            if res is None:
+                if not dry_run:
+                    conn.execute("UPDATE discovery_candidates SET checked_at=?,qualified=0,reason=? WHERE domain=?",
+                                 (db.now(), f"fetch failed: {err}"[:200], dom))
+                stats["fetch_failed"] += 1
+            else:
+                if res["reason"] == "needs_ai":
+                    stats["needs_ai"] += 1
+                if res["qualified"]:
+                    if not dry_run:
+                        lead_id, created = dedupe.add_lead(
+                            conn, dom, source, "discovery", name=res["name"], country="India",
+                            industry=res["category"], description=res["description"])
+                        stats["added" if created else "already_lead"] += 1
+                    stats["qualified"] += 1
+                if not dry_run:
+                    conn.execute("UPDATE discovery_candidates SET checked_at=?,qualified=?,platform=?,category=?,reason=?,"
+                                 "lead_id=? WHERE domain=?", (db.now(), int(res["qualified"]), res["platform"],
+                                                              res["category"], res["reason"], lead_id, dom))
+            if not dry_run:
+                conn.commit()
+            stats["checked"] += 1
+            done += 1
+            if done % 50 == 0:
+                print(f"  {done}/{len(rows)} checked, {stats['qualified']} qualified, "
+                      f"{done / (time.time() - t0) * 60:.0f} domains/min", flush=True)
+    finally:
+        if bf:
+            await bf.close()
+        await f.close()
     stats["seconds"] = round(time.time() - t0, 1)
     return stats
 
 
-def qualify(conn, source, n, shuffle=False, tlds=None, domains=None):
+def qualify(conn, source, n, shuffle=False, tlds=None, domains=None, use_browser=False):
     where, params = "source=? AND checked_at IS NULL", [source]
     if tlds:
         where += " AND (" + " OR ".join("domain LIKE ?" for _ in tlds) + ")"
@@ -269,13 +325,76 @@ def qualify(conn, source, n, shuffle=False, tlds=None, domains=None):
     if not todo:
         print("nothing to qualify")
         return Counter()
-    st = asyncio.run(_qualify(conn, todo, cfg(), source))
+    st = asyncio.run(_qualify(conn, todo, cfg(), source, use_browser=use_browser))
     rate = st["checked"] / max(st["seconds"], 1) * 60
     pct = 100 * st["qualified"] / max(st["checked"], 1)
     print(f"{source}: checked {st['checked']} in {st['seconds']}s ({rate:.0f}/min); fetch_failed {st['fetch_failed']}; "
           f"qualified {st['qualified']} ({pct:.1f}% of checked); new leads {st['added']}; already leads {st['already_lead']}; "
           f"needs_ai {st['needs_ai']}")
     return st
+
+
+# reject-reason buckets (SQL over discovery_candidates.reason); dns/robots failures are never "blocked"
+_NOT_DEAD = "reason NOT LIKE '%dns%' AND reason NOT LIKE '%getaddrinfo%' AND reason NOT LIKE '%robots%'"
+RECHECK_SQL = {
+    "blocked": "((reason LIKE 'fetch failed: http 4%' OR reason LIKE 'fetch failed: http 503%' "
+               "OR reason LIKE 'fetch failed: %Timeout%' OR reason LIKE 'fetch failed: ConnectError%') AND " + _NOT_DEAD + ")",
+    "nostore": "reason = 'no store signal or consumer keywords'",
+    "notindian": "reason LIKE 'not indian%'",
+}
+RECHECK_SQL["all"] = "(" + " OR ".join(RECHECK_SQL[k] for k in ("blocked", "nostore", "notindian")) + ")"
+
+
+def recheck_rows(conn, reason="all", n=200, source="commoncrawl", shuffle=False):
+    rows = conn.execute("SELECT domain FROM discovery_candidates WHERE source=? AND checked_at IS NOT NULL AND qualified=0 "
+                        f"AND {RECHECK_SQL[reason]} ORDER BY {'RANDOM()' if shuffle else 'rank'} LIMIT ?",
+                        (source, n)).fetchall()
+    known = {r[0] for r in conn.execute("SELECT domain FROM leads")}
+    return [r for r in rows if r["domain"] not in known]
+
+
+def recheck(conn, reason="all", n=200, source="commoncrawl", shuffle=False, dry_run=False, use_browser=True):
+    rows = recheck_rows(conn, reason, n, source, shuffle)
+    if not rows:
+        print("nothing to recheck")
+        return Counter()
+    out = []
+    st = asyncio.run(_qualify(conn, rows, cfg(), source, use_browser=use_browser, dry_run=dry_run, collect=out))
+    new_by, rejected = Counter(), Counter()
+    for dom, res, err in out:
+        if res and res["qualified"]:
+            new_by["brand (no own store)" if res["reason"].startswith("brand (no own store)") else "own store"] += 1
+        else:
+            rejected[f"fetch failed: {(err or '').split(':')[0][:40]}" if res is None else res["reason"]] += 1
+    print(f"recheck{' (dry-run, nothing written)' if dry_run else ''} [{reason}, browser={'on' if use_browser else 'off'}]: "
+          f"checked {st['checked']}, newly qualified {st['qualified']} "
+          f"({100 * st['qualified'] / max(st['checked'], 1):.1f}%)")
+    print("  newly qualified by type:", ", ".join(f"{k}={v}" for k, v in new_by.most_common()) or "-")
+    print("  still rejected:")
+    for k, v in rejected.most_common():
+        print(f"    {v:>5}  {k}")
+    return st
+
+
+def reject_bucket(reason):
+    r = reason or ""
+    if r.startswith("fetch failed"):
+        if "dns" in r or "getaddrinfo" in r:
+            return "dns dead"
+        if "robots" in r:
+            return "robots"
+        if r.startswith(("fetch failed: http 4", "fetch failed: http 503")) or "Timeout" in r or "ConnectError" in r:
+            return "blocked"
+        return "other"
+    if r.startswith("no store signal"):
+        return "no store"
+    if r.startswith("not indian"):
+        return "not indian"
+    if r.startswith("excluded keyword"):
+        return "excluded keyword"
+    if r == "needs_ai":
+        return "needs_ai"
+    return "other"
 
 
 def cmd_commoncrawl(args):
@@ -298,7 +417,7 @@ def cmd_commoncrawl(args):
     else:
         print(f"{have:,} commoncrawl candidates already stored; use --refresh to re-download")
     if args.qualify:
-        qualify(conn, "commoncrawl", args.qualify, args.random, tlds)
+        qualify(conn, "commoncrawl", args.qualify, args.random, tlds, use_browser=getattr(args, "browser", False))
 
 
 def cmd_tranco(args):
@@ -318,7 +437,12 @@ def cmd_tranco(args):
 
 
 def cmd_qualify(args):
-    qualify(connect(), args.source, args.n, args.random, tuple(args.tld.split(",")) if args.tld else None)
+    qualify(connect(), args.source, args.n, args.random, tuple(args.tld.split(",")) if args.tld else None,
+            use_browser=args.browser)
+
+
+def cmd_recheck(args):
+    recheck(connect(), args.reason, args.n, args.source, args.random, args.dry_run, not args.no_browser)
 
 
 def cmd_status(args):
@@ -334,6 +458,13 @@ def cmd_status(args):
         rows = conn.execute(f"SELECT {col}, COUNT(*) FROM discovery_candidates WHERE qualified=1 "
                             f"GROUP BY {col} ORDER BY 2 DESC").fetchall()
         print(f"by {col}:", ", ".join(f"{r[0]}={r[1]}" for r in rows) or "-")
+    buckets = Counter()
+    for reason, k in conn.execute("SELECT reason, COUNT(*) FROM discovery_candidates WHERE checked_at IS NOT NULL "
+                                  "AND qualified=0 GROUP BY reason"):
+        buckets[reject_bucket(reason)] += k
+    order = ("dns dead", "blocked", "robots", "no store", "not indian", "excluded keyword", "needs_ai", "other")
+    print("reject buckets:", ", ".join(f"{b}={buckets[b]}" for b in order))
+    print("unchecked remaining:", conn.execute("SELECT COUNT(*) FROM discovery_candidates WHERE checked_at IS NULL").fetchone()[0])
     rows = conn.execute("SELECT reason, COUNT(*) FROM discovery_candidates WHERE checked_at IS NOT NULL AND qualified=0 "
                         "GROUP BY reason ORDER BY 2 DESC LIMIT 6").fetchall()
     print("top reject reasons:", ", ".join(f"{(r[0] or '')[:40]}={r[1]}" for r in rows) or "-")
@@ -349,6 +480,7 @@ def main(argv=None):
     p.add_argument("--tld", help="comma list, e.g. in,com (non-.in domains need Indian signals); default from discovery.yaml")
     p.add_argument("--random", action="store_true")
     p.add_argument("--refresh", action="store_true")
+    p.add_argument("--browser", action="store_true", help="retry blocked (403/429/503/timeout) homepages in headless Chromium")
     p.set_defaults(fn=cmd_commoncrawl)
     p = sub.add_parser("tranco")
     p.add_argument("--top", type=int, default=100000)
@@ -362,7 +494,16 @@ def main(argv=None):
     p.add_argument("n", type=int)
     p.add_argument("--random", action="store_true", help="sample unchecked candidates randomly instead of by rank")
     p.add_argument("--tld", help="only candidates with these TLDs, e.g. in,com")
+    p.add_argument("--browser", action="store_true", help="retry blocked (403/429/503/timeout) homepages in headless Chromium")
     p.set_defaults(fn=cmd_qualify)
+    p = sub.add_parser("recheck", help="refetch + reclassify previously rejected candidates with the current rules")
+    p.add_argument("--reason", choices=["blocked", "nostore", "notindian", "all"], default="all")
+    p.add_argument("--n", type=int, default=200)
+    p.add_argument("--source", default="commoncrawl")
+    p.add_argument("--dry-run", action="store_true", help="measure only: write no candidates or leads")
+    p.add_argument("--random", action="store_true")
+    p.add_argument("--no-browser", action="store_true", help="browser fallback is on by default for recheck")
+    p.set_defaults(fn=cmd_recheck)
     sub.add_parser("status").set_defaults(fn=cmd_status)
     a = ap.parse_args(argv)
     a.fn(a)

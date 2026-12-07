@@ -40,7 +40,25 @@ HTML_FP = {
     "MoEngage": [r"moengage\.com", r"moe_data", r"\bmoengage\b"],
     "WebEngage": [r"webengage\.com", r"cdn\.webengage", r"\bwebengage\b", r"_weq"],
     "Cloudflare": [r"cdn-cgi/"],
+    # influencer / creator / affiliate tooling = the brand already does (or wants) influencer marketing
+    "Shopify Collabs": [r"collabs\.shopify\.com", r"shopify collabs"],
+    "Wishlink": [r"wishlink\.com"],
+    "Hypd": [r"hypd\.(?:store|in)\b"],
+    "Winkl": [r"(?<![a-z0-9-])winkl\.(?:co|in)"],
+    "Plixxo": [r"plixxo\.(?:com|in)"],
+    "Grin": [r"(?<![a-z0-9-])grin\.co\b"],
+    "Upfluence": [r"upfluence\.com"],
+    "Refersion": [r"refersion"],
+    "GoAffPro": [r"goaffpro"],
+    "UpPromote": [r"uppromote", r"secomapp\.com/affiliate", r"secomapp-affiliate"],
+    "Social Snowball": [r"socialsnowball", r"social-snowball", r"social snowball"],
+    "Aspire": [r"aspireiq", r"(?<![a-z0-9-])aspire\.io\b"],
+    "impact.com": [r"(?<![a-z0-9-])impact\.com\b", r"impactradius"],
+    "Mavely": [r"mavely\.(?:com|app)"],
+    "Klear": [r"(?<![a-z0-9-])klear\.com\b"],
 }
+INFLUENCER_TOOLS = {"Shopify Collabs", "Wishlink", "Hypd", "Winkl", "Plixxo", "Grin", "Upfluence", "Refersion",
+                    "GoAffPro", "UpPromote", "Social Snowball", "Aspire", "impact.com", "Mavely", "Klear"}
 HEADER_FP = {
     "Shopify": [("x-shopid", r"."), ("x-shopify-stage", r"."), ("server", r"shopify")],
     "Magento": [("x-magento-cache-debug", r"."), ("x-magento-tags", r".")],
@@ -94,3 +112,32 @@ def has_ecommerce(tech, html=""):
     if any(t in tech for t in ("Razorpay", "Cashfree", "Shiprocket")):
         return True
     return bool(html and _CART_HINTS.search(html[:400_000]))
+
+
+# ---- on-site influencer / creator / affiliate programme pages ----
+_PAGE_PATH = re.compile(r"(?:^|/|-|_)(collab[a-z]*|influencers?|creators?|ambassadors?|affiliates?)(?:$|/|-|_|\.)", re.I)
+_PAGE_TEXT = re.compile(r"become an? (?:brand )?(?:ambassador|influencer|creator|affiliate)|join our (?:creator|influencer|"
+                        r"ambassador|affiliate)[a-z ]{0,12}(?:program|programme|community|club)|"
+                        r"(?:influencer|creator|ambassador|affiliate) (?:program|programme)|collab with us|"
+                        r"collaborate with us|work with us as a creator", re.I)
+
+
+def influencer_page_signals(urls, links):
+    """urls: fetched page URLs; links: [(href, link text)] from the homepage. -> sorted ["page:/ambassador", ...]
+    No extra requests: only paths and anchor texts we already have."""
+    from urllib.parse import urlsplit
+    out = set()
+    for u in list(urls) + [h for h, _ in links]:
+        try:
+            path = urlsplit(u).path
+        except ValueError:
+            continue
+        m = _PAGE_PATH.search(path)
+        if m:
+            kw = m.group(1).lower()
+            out.add("page:/" + ("collab" if kw.startswith("collab") else kw))
+    for _, text in links:
+        m = _PAGE_TEXT.search(text or "")
+        if m:
+            out.add("text:" + re.sub(r"\s+", " ", m.group(0).lower()))
+    return sorted(out)

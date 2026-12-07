@@ -98,7 +98,10 @@ Command line (from `lead-agent\`):
 - [x] One-click pipeline with presets (Full, Quick refresh, Discovery only, Custom)
 - [x] Scheduler (hourly / daily / weekly) from the dashboard
 - [x] Email-verify on/off switch from the dashboard (built-in or Reacher)
-- [ ] Improve Common Crawl qualify rate (now ~5%; top rejects: "not Indian", dead DNS, no store signal)
+- [x] Qualifier: brands with no own store count when they link to marketplaces (Amazon/Nykaa/Myntra…) or Instagram + India signals
+- [x] Browser retry for 403 / timeout sites (no bot-wall bypass — hard Cloudflare walls stay blocked)
+- [x] `discovery recheck [--reason blocked|nostore|notindian] [--dry-run]` + full reject-bucket breakdown in `discovery status`
+- [ ] Finish the Common Crawl queue (last run: 25,961 of 48,528 checked, 771 qualified ≈ 3%)
 - [ ] Run the Gemini pass on `needs_ai` candidates regularly (pipeline step exists)
 - [ ] More public directories / startup lists (legal, ToS-safe only)
 - [ ] Targeted search mode ("skincare brands in Mumbai")
@@ -126,6 +129,13 @@ Command line (from `lead-agent\`):
 - [x] Dependabot: grouped minor/patch updates only
 - [ ] Pin Python dependency versions
 - [ ] Major upgrades later, by hand: TypeScript 7, react-table 9
+
+## Phase 3b — Influencer-manager targeting ✅
+- [x] "influencer" department (influencer / creator / collab / ambassador / affiliate / community / social media) + `persona_score` on people; people lists sorted by it
+- [x] Email roles: collab 96 > partnerships 95 > marketing 92; outside PR/agency addresses tagged `agency` (50)
+- [x] Hot lead: brand already runs influencer tooling (Shopify Collabs, Wishlink, Hypd, Winkl, Plixxo, Grin, Upfluence…) or has /collab /ambassador /affiliate pages → `hot_lead`, +15 rule score, `hot=1` filter
+- [x] Opt-in people lookup via official search APIs (Google Programmable Search / Brave, free tiers) — reads search JSON only, never opens LinkedIn; pipeline step "Influencer managers (search API)"
+- [ ] Get a search API key and run it on hot leads first
 
 ## Phase 4 — Team & CRM ⏸ (next after Phase 2 scaling)
 - [ ] Employee logins (needed before any non-localhost use)

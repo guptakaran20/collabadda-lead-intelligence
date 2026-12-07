@@ -69,7 +69,9 @@ def valid_person_name(name, brand=None, domain=None):
 
 
 # ---- title classification ----
-_DEPT = [("partnerships", r"partnership|alliance|business development|\bbd\b"),
+_DEPT = [("influencer", r"influencer|creator|collab|ambassador|affiliate|community|social media|"
+                        r"brand partnerships|talent partnerships|ugc"),
+         ("partnerships", r"partnership|alliance|business development|\bbd\b"),
          ("pr", r"\bpr\b|public relations|communications?|\bpress\b|corporate comm"),
          ("ecommerce", r"e-?commerce|d2c|\bdtc\b|online business|marketplace"),
          ("growth", r"growth|performance|acquisition|\bseo\b|\bcrm\b|retention"),
@@ -78,7 +80,7 @@ _DEPT = [("partnerships", r"partnership|alliance|business development|\bbd\b"),
          ("sales", r"\bsales\b|revenue|key accounts?")]
 _TITLE_OK = re.compile(r"\b(co-?founders?|founders?|ceo|cmo|coo|cto|cfo|cgo|cbo|cro|managing director|"
                        r"chief [a-z]+(?: [a-z]+)? officer|president|vp|vice president|head|director|manager|lead|"
-                       r"owner|proprietor|chairman|chairperson|md)\b", re.I)
+                       r"owner|proprietor|chairman|chairperson|md|executive|specialist|associate|coordinator)\b", re.I)
 
 
 _BAD_WORDS = ("message", "note", "bio", "bios", "review", "verified", "customer", "story", "quote", "book", "author",
@@ -114,7 +116,24 @@ def classify_title(title):
         return "head", dept
     if re.search(r"\bmanager\b|\blead\b", t):
         return "manager", dept
+    if dept in ("influencer", "brand") and re.search(r"\b(?:executive|specialist|associate|coordinator)\b", t):
+        return "manager", dept
     return None
+
+
+def persona_score(seniority, department, employees=None):
+    """0-100: how likely this person is the right one for an influencer-marketing pitch."""
+    if department == "influencer":
+        return 100
+    if department == "brand":
+        return 90
+    if department in ("marketing", "growth"):
+        return 85 if seniority in ("c_level", "vp", "head") else 70
+    if seniority == "founder":
+        return 92 if employees is not None and employees < 50 else 80
+    if seniority == "c_level":
+        return 60
+    return 40
 
 
 def _clean_title(seg):
