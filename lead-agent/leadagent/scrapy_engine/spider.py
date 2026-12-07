@@ -41,6 +41,9 @@ class LeadSpider(scrapy.Spider):
         st["pending"] -= 1
         if st["pending"] <= 0 and not st.get("final"):
             self._finalize(lead_id)
+        else:
+            # Release the database writer while the remaining requests are in flight.
+            self.conn.commit()
 
     def _finalize(self, lead_id):
         st = self.state[lead_id]
@@ -86,9 +89,9 @@ class LeadSpider(scrapy.Spider):
         else:
             urls = []
         st["pending"] += len(urls)
+        self._done(lid)
         for u in urls:
             yield scrapy.Request(u, callback=self.parse_page, errback=self.page_failed, meta={"lead_id": lid})
-        self._done(lid)
 
     def parse_page(self, response):
         lid = response.meta["lead_id"]
@@ -122,6 +125,7 @@ class LeadSpider(scrapy.Spider):
         if status is None and not req.meta.get("alt") and not err.startswith(("robots", "blocked")):
             url = req.url  # network-level failure: try the other scheme once, like the builtin crawler
             alt = url.replace("https://", "http://", 1) if url.startswith("https://") else url.replace("http://", "https://", 1)
+            self.conn.commit()
             return self._home_request(self.state[lid]["lead"], alt, alt=True)
         self._done(lid)
 

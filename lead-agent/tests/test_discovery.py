@@ -1,6 +1,13 @@
 import unittest
+from argparse import Namespace
+from contextlib import closing
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
+from leadagent import db, discovery
 from leadagent.discovery import classify
+from leadagent.web import jobs
 from leadagent.sources.commoncrawl import rev_to_domain
 
 
@@ -68,6 +75,36 @@ class T(unittest.TestCase):
 
     def test_rev(self):
         self.assertEqual(rev_to_domain("in.co.brand"), "brand.co.in")
+
+
+class CommonCrawlImport(unittest.TestCase):
+    def test_jobs_use_fixed_import_source_and_validate_options(self):
+        argv, clean = jobs.build_args("cc_import", {"top": 50000, "tld": "in"})
+        self.assertEqual(argv, ["commoncrawl", "--top", "50000", "--tld", "in"])
+        self.assertEqual(clean, {"top": 50000, "tld": "in"})
+        self.assertEqual(jobs.AGENTS["cc_import"]["module"], "leadagent.discovery")
+        for params in ({"top": 0}, {"top": 1000001}, {"tld": "example.org"}):
+            with self.assertRaises(jobs.JobError):
+                jobs.build_args("cc_import", params)
+
+    def test_import_counts_existing_candidates_for_selected_tlds(self):
+        with TemporaryDirectory() as directory, closing(db.connect(Path(directory) / "leads.db")) as conn:
+            self.assertEqual(jobs._stats(conn, "cc_import")["candidate domains"], 0)
+            conn.executescript(discovery.TABLE)
+            discovery.save_candidates(conn, [("first.in", 1), ("first.com", 2), ("second.com", 3)], "commoncrawl")
+            before = jobs._stats(conn, "cc_import")
+            args = Namespace(top=2, tld="in", refresh=False, qualify=0, release=None)
+            ranked = [("first.in", 1), ("second.in", 9)]
+            report = {"bytes": 20, "seconds": 1, "rows_scanned": 3}
+            with patch.object(discovery.db, "connect", return_value=conn), \
+                 patch.object(discovery, "CACHE", Path(directory)), \
+                 patch.object(discovery.commoncrawl, "stream_top", return_value=(ranked, report)) as stream:
+                discovery.cmd_commoncrawl(args)
+                discovery.cmd_commoncrawl(args)
+            self.assertEqual(stream.call_count, 1)
+            after = jobs._stats(conn, "cc_import")
+            self.assertEqual(jobs._summary(before, after, 0)["headline"], "+1 candidate domains")
+            self.assertEqual(conn.execute("SELECT rank FROM discovery_candidates WHERE domain='first.in'").fetchone()[0], 1)
 
 
 if __name__ == "__main__":

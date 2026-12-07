@@ -284,11 +284,11 @@ def cmd_commoncrawl(args):
     CACHE.mkdir(parents=True, exist_ok=True)
     dest = CACHE / "cc_candidates.tsv"
     tlds = tuple(t.strip() for t in args.tld.split(",")) if args.tld else tuple(c.get("tlds", ["in"]))
-    missing = [t for t in tlds if not conn.execute(
-        "SELECT 1 FROM discovery_candidates WHERE source='commoncrawl' AND domain LIKE ? LIMIT 1",
-        (f"%.{t}",)).fetchone()]
-    have = conn.execute("SELECT COUNT(*) FROM discovery_candidates WHERE source='commoncrawl'").fetchone()[0]
-    if have < args.top or missing or args.refresh:
+    counts = [conn.execute(
+        "SELECT COUNT(*) FROM discovery_candidates WHERE source='commoncrawl' AND domain LIKE ?",
+        (f"%.{t}",)).fetchone()[0] for t in dict.fromkeys(tlds)]
+    have = sum(counts)
+    if have < args.top or not all(counts) or args.refresh:
         rows, st = commoncrawl.stream_top(args.release or c.get("release"), tlds, args.top,
                                           c.get("max_download_mb", 1500), log=lambda s: print(s, flush=True))
         dest.write_text("\n".join(f"{r}\t{d}" for d, r in rows), encoding="utf-8")

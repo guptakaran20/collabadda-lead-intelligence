@@ -7,11 +7,13 @@ services:
     environment:
       LEADAGENT_ALLOWED_HOSTS: backend
       REACHER_URL: http://reacher:8080
+      LEADAGENT_SQLITE_JOURNAL_MODE: ${LEADS_JOURNAL_MODE:-WAL}
     env_file:
       - path: ./lead-agent/.env
         required: false
     volumes:
-      - leads-data:/app/data
+      # Set LEADS_DATA_SOURCE in the project .env to use a host folder.
+      - ${LEADS_DATA_SOURCE:-leads-data}:/app/data
     ports:
       - "127.0.0.1:${BACKEND_PORT:-8000}:8000"
 

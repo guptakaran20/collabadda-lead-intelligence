@@ -16,7 +16,7 @@ SEEDS = db.ROOT / "data" / "seeds"
 SOURCES = ["wikidata", "csv", "osm"]
 ENGINES = ["builtin", "scrapy"]
 
-CC_TLDS = ("in,com", "in", "com")
+CC_TLDS = pipelinemod.CC_TLDS
 LIMIT = {"name": "limit", "type": "int", "label": "Limit", "min": 1, "max": 100000}
 AGENTS = {
     "discover": {
@@ -65,6 +65,12 @@ AGENTS = {
         "cmd": "crawl", "title": "Retry failed sites",
         "description": "Re-runs leads whose website failed, this time through a real headless browser.",
         "params": [LIMIT],
+    },
+    "cc_import": {
+        "cmd": "commoncrawl", "module": "leadagent.discovery", "title": "Common Crawl domains",
+        "description": "Download domains to screen with Common Crawl discovery. Raise the pool target to load more.",
+        "params": [{"name": "top", "type": "int", "label": "Target pool size", "min": 1, "max": 1000000, "default": 100000},
+                   {"name": "tld", "type": "select", "label": "TLDs", "options": list(CC_TLDS), "default": "in"}],
     },
     "discovery_cc": {
         "cmd": "qualify", "module": "leadagent.discovery", "title": "Bulk discovery",
@@ -223,13 +229,19 @@ def build_args(agent, params):
         argv.append("--discovery")
     if agent == "verify_emails":
         argv += ["--guesses", "--yes"]  # --yes is safe here: start() refuses unless smtp_verify.enabled is true
-    if agent == "discovery_cc":
-        n = _int(params, "n") or 200
-        tld = params.get("tld") or "in,com"
+    if agent in ("cc_import", "discovery_cc"):
+        tld = params.get("tld") or ("in" if agent == "cc_import" else "in,com")
         if tld not in CC_TLDS:
             raise JobError(400, "tld must be one of " + ", ".join(CC_TLDS))
-        clean.update(n=n, tld=tld)
-        argv = ["qualify", "commoncrawl", str(n), "--random", "--tld", tld]
+        clean["tld"] = tld
+        if agent == "cc_import":
+            top = _int(params, "top", 1, 1000000) or 100000
+            clean["top"] = top
+            argv += ["--top", str(top), "--tld", tld]
+        else:
+            n = _int(params, "n") or 200
+            clean["n"] = n
+            argv = ["qualify", "commoncrawl", str(n), "--random", "--tld", tld]
     if agent == "instagram":
         f = SEEDS / "instagram.txt"
         if f.exists():
@@ -237,14 +249,20 @@ def build_args(agent, params):
     return argv, clean
 
 
-def _stats(conn):
-    return dict(db.stats(conn))
+def _stats(conn, agent):
+    stats = dict(db.stats(conn))
+    if agent == "cc_import":
+        exists = conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='discovery_candidates'").fetchone()
+        stats["candidate domains"] = conn.execute(
+            "SELECT COUNT(*) FROM discovery_candidates WHERE source='commoncrawl'").fetchone()[0] if exists else 0
+    return stats
 
 
 def _summary(before, after, exit_code):
     delta = {k: after[k] - before.get(k, 0) for k in after}
     parts = []
-    for key, label in (("total leads", "leads"), ("crawled", "crawled"), ("with email", "with email"),
+    for key, label in (("candidate domains", "candidate domains"), ("total leads", "leads"),
+                       ("crawled", "crawled"), ("with email", "with email"),
                        ("IG profiles checked", "IG profiles")):
         if delta.get(key):
             parts.append(f"{delta[key]:+d} {label}")
@@ -277,7 +295,7 @@ def _worker(job_id, argv, agent=None):
     conn = _conn()
     lines, status, code, summary = [], "failed", None, None
     try:
-        before = _stats(conn)
+        before = _stats(conn, agent)
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONIOENCODING": "utf-8"}
         mod = AGENTS.get(agent, {}).get("module", "leadagent")
         proc = subprocess.Popen([sys.executable, "-m", mod, *argv], cwd=str(db.ROOT), env=env,
@@ -300,7 +318,7 @@ def _worker(job_id, argv, agent=None):
         with _lock:
             cancelled = _running.get(job_id, {}).get("cancel")
         status = "cancelled" if cancelled else ("done" if code == 0 else "failed")
-        summary = _summary(before, _stats(conn), code)
+        summary = _summary(before, _stats(conn, agent), code)
     except Exception as e:  # noqa: BLE001
         lines.append(f"[runner error] {e}")
     try:

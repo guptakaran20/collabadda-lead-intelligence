@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, Square, Play, Sparkles, Upload } from "lucide-react";
+import { Check, Download, Square, Play, Sparkles, Upload } from "lucide-react";
 import { BigNum, Card, Empty, PageSkeleton, Pill, Stat } from "@/components/ui";
 import { DotGauge } from "@/components/viz/DotGauge";
 import { PillColumns } from "@/components/viz/PillColumns";
@@ -28,7 +28,7 @@ function dur(ms: number) {
 const TITLES: Record<string, string> = {
   discover: "Discovery", crawl: "Website reader", enrich: "Scoring", instagram: "Instagram", pipeline: "Pipeline",
   company: "Company profile", people: "Decision makers", recrawl: "Re-check old leads", retry_failed: "Retry failed sites",
-  discovery_cc: "Bulk discovery", ai_discovery: "AI brand check", verify_emails: "Email verification",
+  cc_import: "Common Crawl domains", discovery_cc: "Bulk discovery", ai_discovery: "AI brand check", verify_emails: "Email verification",
 };
 const STATUS_TONE: Record<string, "mute" | "ok" | "bad" | "violet"> = {
   running: "violet", done: "ok", failed: "bad", cancelled: "mute", queued: "mute",
@@ -137,8 +137,9 @@ function AgentCard({ a, now, onRun, onStop, error, scoring }: {
   const running = a.status === "running";
   const off = a.readiness === "off";
   const isScore = a.name === "enrich";
+  const isDomainImport = a.name === "cc_import";
   return (
-    <Card title={a.title} sub={isScore ? "Rule-based · active" : `agent · ${a.name}`} right={<Readiness a={a} />}>
+    <Card title={a.title} sub={isScore ? "Rule-based · active" : isDomainImport ? undefined : `agent · ${a.name}`} right={<Readiness a={a} />}>
       <p className="min-h-10 text-[13px] leading-relaxed text-mute">{a.description}</p>
       {!isScore && a.readiness !== "ready" && <p className="num mt-1 text-[11px] text-mute">{a.readiness_note}</p>}
       {isScore && <ScoringInfo scoring={scoring} />}
@@ -147,7 +148,7 @@ function AgentCard({ a, now, onRun, onStop, error, scoring }: {
         <ParamInputs params={a.params} values={vals} disabled={running} onChange={(k, v) => setVals((s: J) => ({ ...s, [k]: v }))} />
         <div className="flex gap-2">
           <button className="btn btn-gold" disabled={running || off} title={off ? a.readiness_note : undefined} onClick={() => onRun(a.name, cleanParams(a.params, vals))}>
-            <Play size={13} /> Run
+            {isDomainImport ? <><Download size={13} /> Download domains</> : <><Play size={13} /> Run</>}
           </button>
           <button className="btn" disabled={!running} onClick={() => a.last_job && onStop(a.last_job.id)}>
             <Square size={13} /> Stop
@@ -304,7 +305,8 @@ export default function AgentsPage() {
   if (!agents) return <PageSkeleton />;
 
   const pipeline = agents.find((a) => a.name === "pipeline");
-  const cards = agents.filter((a) => a.name !== "pipeline");
+  const domainImport = agents.find((a) => a.name === "cc_import");
+  const cards = agents.filter((a) => a !== pipeline && a !== domainImport);
   const finished = jobs.filter((j) => j.status === "done" || j.status === "failed");
   const nDone = finished.filter((j) => j.status === "done").length;
   const okRate = finished.length ? (100 * nDone) / finished.length : 0;
@@ -340,6 +342,7 @@ export default function AgentsPage() {
           <p className="mt-4 text-[12px] leading-relaxed text-mute">Every lead gets a 0–100 score from contacts, socials, industry and followers. No API key required.</p>
         </Card>
       </div>
+      {domainImport && <AgentCard a={domainImport} now={now} onRun={run} onStop={stop} error={cardErr.cc_import} />}
       <RunPipeline pipeline={pipeline} onRun={run} onStop={stop} error={cardErr.pipeline} />
       <Schedules />
       <div className="pt-2">

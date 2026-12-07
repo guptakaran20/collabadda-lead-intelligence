@@ -149,12 +149,14 @@ async def crawl_lead(conn, fetcher, lead, region, browser=None, force_browser=Fa
         use_br = bool(res.text and not res.error)
         db.log_crawl(conn, lead_id, res.url + " [browser]", res.status, res.error)
         if not use_br:
+            conn.commit()
             res = None  # fall through to the plain path (http/https variants)
     if res is None:
         res = await fetcher.fetch(home)
         if res.error and res.status is None and not res.error.startswith(("robots", "blocked")):
             alt = home.replace("https://", "http://") if home.startswith("https://") else home.replace("http://", "https://")
             db.log_crawl(conn, lead_id, home, res.status, res.error)
+            conn.commit()
             res = await fetcher.fetch(alt)
         db.log_crawl(conn, lead_id, res.url, res.status, res.error)
     ex = None
@@ -162,6 +164,7 @@ async def crawl_lead(conn, fetcher, lead, region, browser=None, force_browser=Fa
         if res.text and not res.error:
             ex = extract_from_html(res.text, res.url, region)
         if res.status in BLOCK_STATUSES or (ex is not None and _thin(ex)):
+            conn.commit()
             br = await browser.fetch(home)
             db.log_crawl(conn, lead_id, br.url + " [browser]", br.status, br.error)
             if br.text and not br.error:
@@ -184,6 +187,8 @@ async def crawl_lead(conn, fetcher, lead, region, browser=None, force_browser=Fa
     else:
         urls = []
     for url in urls:
+        # Another process may be saving discovery results while this request runs.
+        conn.commit()
         r = await (browser.fetch(url) if use_br else fetcher.fetch(url))
         db.log_crawl(conn, lead_id, r.url + (" [browser]" if use_br else ""), r.status, r.error)
         if r.text and not r.error:

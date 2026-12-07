@@ -1,5 +1,6 @@
 """All SQL lives here. Sqlite now; to move to Postgres swap connect()/placeholders
 (`?` -> `%s`), `INSERT OR IGNORE` -> `ON CONFLICT DO NOTHING`, `group_concat` -> `string_agg`."""
+import os
 import re
 import sqlite3
 from datetime import datetime, timezone
@@ -85,12 +86,17 @@ def now():
 
 
 def connect(path=None):
+    # Use a rollback journal when sharing the database through a Docker bind mount.
+    journal_mode = os.environ.get("LEADAGENT_SQLITE_JOURNAL_MODE", "wal").lower()
+    if journal_mode not in ("wal", "delete"):
+        raise ValueError("LEADAGENT_SQLITE_JOURNAL_MODE must be WAL or DELETE")
     p = Path(path) if path else DB_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(p, timeout=30)
     conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA journal_mode=WAL")
     conn.execute("PRAGMA busy_timeout=30000")
+    if conn.execute("PRAGMA journal_mode").fetchone()[0] != journal_mode:
+        conn.execute(f"PRAGMA journal_mode={journal_mode}")
     conn.execute("PRAGMA foreign_keys=ON")
     conn.executescript(SCHEMA)
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(contacts)")}
