@@ -680,3 +680,6 @@ def run_schedule_now(sid: int):
 
 
 router.include_router(_prospect_router)
+from .linkedin_api import router as _linkedin_router  # noqa: E402
+
+router.include_router(_linkedin_router)

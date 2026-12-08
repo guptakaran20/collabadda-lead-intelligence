@@ -83,6 +83,11 @@ AGENTS = {
         "description": "Asks the AI to judge borderline discovery candidates (respects the daily free-tier cap).",
         "params": [],
     },
+    "linkedin_profiles": {
+        "cmd": "linkedin-profiles", "title": "LinkedIn profiles",
+        "description": "Reads queued LinkedIn profile URLs with the connected account: jobs, education, visible contacts. Daily cap.",
+        "params": [LIMIT],
+    },
     "verify_emails": {
         "cmd": "verify-emails", "title": "Email verification",
         "description": "Checks mailboxes with the recipient's mail server (never sends a message). Off by default.",
@@ -135,6 +140,18 @@ def readiness(agent):
                 return "ready", "Backend: Reacher (reachable)"
             return "unreachable", "Backend: Reacher (NOT reachable - start docker/reacher)"
         return "ready", "Backend: built-in SMTP checker"
+    if agent == "linkedin_profiles":
+        from .. import linkedin_profiles as lp
+        conn = _conn()
+        try:
+            st = lp.status(conn)
+        finally:
+            conn.close()
+        if not st["connected"]:
+            return "needs_token", "Connect a LinkedIn account on the LinkedIn data page"
+        if st["blocked"]:
+            return "off", "Paused: LinkedIn blocked the session - check the account, then reconnect"
+        return "ready", f"{st['account']} - {st['used_today']}/{st['cap']} today, {st['counts']['pending']} queued"
     if agent == "pipeline":
         if not ig:
             return ("rule_based", "Instagram step needs a token; scoring is rule-based" if not ai else "Instagram step needs a token")
@@ -200,7 +217,7 @@ def build_args(agent, params):
         return pipelinemod.to_argv(clean), clean
     allowed = {p["name"] for p in spec["params"]}
     clean = {}
-    argv = [spec["cmd"]]
+    argv = [spec["cmd"]] + (["run"] if agent == "linkedin_profiles" else [])
     if "source" in allowed and params.get("source"):
         if params["source"] not in SOURCES:
             raise JobError(400, "source must be one of " + ", ".join(SOURCES))

@@ -15,6 +15,7 @@ const NAV: Nav[] = [
   { href: "/leads", label: "Leads", title: "All leads", icon: Users, group: "main" },
   { href: "/people", label: "People", title: "People", icon: Contact, color: "var(--s1)", group: "Prospecting" },
   { href: "/lists", label: "Lists", title: "Lists", icon: ListChecks, color: "var(--s5)", group: "Prospecting" },
+  { href: "/linkedin-data", label: "LinkedIn data", title: "LinkedIn profile data", icon: Contact, color: "var(--s6)", group: "Prospecting" },
   { href: "/linkedin", label: "LinkedIn queue", title: "LinkedIn queue", icon: Send, color: "var(--s6)", group: "Prospecting" },
   { href: "/dnc", label: "Do-not-contact", title: "Do-not-contact", icon: Ban, color: "var(--bad)", group: "Prospecting" },
   { href: "/instagram", label: "Instagram", title: "Instagram", icon: Camera, color: "var(--s2)", group: "Data" },
@@ -25,7 +26,7 @@ const NAV: Nav[] = [
   { href: "/duplicates", label: "Duplicates", title: "Duplicates", icon: Copy, color: "var(--s4)", group: "Health" },
 ];
 
-const isOn = (href: string, p: string) => (href === "/" ? p === "/" : p.startsWith(href));
+const isOn = (href: string, p: string) => (href === "/" ? p === "/" : p === href || p.startsWith(href + "/"));
 
 function useTheme() {
   const [theme, setTheme] = useState<"dark" | "light">("dark");

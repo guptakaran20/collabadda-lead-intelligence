@@ -15,3 +15,4 @@ selectolax
 playwright
 scrapy
 python-dotenv
+linkedin-scraper==3.1.2
