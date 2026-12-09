@@ -8,6 +8,7 @@ import { useApi, type J } from "@/lib/api";
 import { Card, Pill, ScoreBar, SocialChips, StatusPill } from "@/components/ui";
 import { DataTable } from "@/components/DataTable";
 import { LeadDetailView } from "@/components/LeadDetail";
+import { StagePill } from "@/components/crm";
 import { compact, n0 } from "@/lib/format";
 
 const SORTABLE: Record<string, string> = { name: "name", industry: "industry", location: "city", score: "score", followers: "followers", status: "status" };
@@ -28,6 +29,7 @@ const columns = [
   { id: "followers", header: "IG followers", cell: ({ row }: J) => <span className="num text-xs">{compact(row.original.followers)}</span> },
   { id: "score", header: "Score", cell: ({ row }: J) => <ScoreBar score={row.original.score} /> },
   { id: "status", header: "Status", cell: ({ row }: J) => <StatusPill status={row.original.status} /> },
+  { id: "crm", header: "Deal stage", enableSorting: false, cell: ({ row }: J) => (row.original.crm_stage ? <StagePill stage={row.original.crm_stage} /> : <span className="text-dim">-</span>) },
 ];
 
 function LeadsInner() {
@@ -38,6 +40,8 @@ function LeadsInner() {
   const qs = sp.toString();
   const state = useApi<J>(`/api/leads?${qs}`);
   const d = state.data;
+  const crmStages = useApi<J>(d?.rows?.length ? `/api/crm/stages?ids=${d.rows.map((r: J) => r.id).join(",")}` : null);
+  const rows = useMemo(() => (d?.rows || []).map((r: J) => ({ ...r, crm_stage: crmStages.data?.stages?.[String(r.id)] })), [d, crmStages.data]);
   const get = (k: string) => sp.get(k) || "";
 
   const set = (patch: Record<string, string>) => {
@@ -102,7 +106,7 @@ function LeadsInner() {
         ) : (
           <>
             <DataTable
-              columns={columns} data={d.rows} onRowClick={(r) => setOpen(r.id)}
+              columns={columns} data={rows} onRowClick={(r) => setOpen(r.id)}
               manualSort={{ sorting, onSortingChange: (s) => set({ sort: s[0] ? SORTABLE[s[0].id] || "score" : "", dir: s[0] ? (s[0].desc ? "desc" : "asc") : "" }) }}
               emptyTitle="No leads match these filters" emptyBody="Loosen a filter or clear the search to see more."
             />

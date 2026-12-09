@@ -680,3 +680,57 @@ def run_schedule_now(sid: int):
 
 
 router.include_router(_prospect_router)
+from .linkedin_api import router as _linkedin_router  # noqa: E402
+
+router.include_router(_linkedin_router)
+
+from .. import ops as _ops  # noqa: E402
+
+
+@router.get("/health")
+def health():
+    conn = _conn()
+    try:
+        return _ops.health(conn)
+    finally:
+        conn.close()
+
+
+@router.get("/ops/backups")
+def backups():
+    conn = _conn()
+    try:
+        return {"backups": _ops.list_backups(), "last_backup_at": db.get_setting(conn, "last_backup_at", "") or None}
+    finally:
+        conn.close()
+
+
+@router.post("/ops/backup")
+def backup_now():
+    conn = _conn()
+    try:
+        return _ops.backup(conn)
+    except Exception as e:  # noqa: BLE001
+        raise HTTPException(500, f"Backup failed: {e}")
+    finally:
+        conn.close()
+
+from .home_api import router as _home_router  # noqa: E402
+
+router.include_router(_home_router)
+
+from .messaging_api import router as _messaging_router  # noqa: E402
+from .webhooks_api import router as _webhooks_router  # noqa: E402
+
+router.include_router(_messaging_router)
+router.include_router(_webhooks_router)
+
+from .creators_api import router as _creators_router  # noqa: E402
+from .campaigns_api import router as _campaigns_router  # noqa: E402
+
+router.include_router(_creators_router)
+router.include_router(_campaigns_router)
+
+from .agency_api import router as _agency_router  # noqa: E402
+
+router.include_router(_agency_router)

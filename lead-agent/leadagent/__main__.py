@@ -155,6 +155,25 @@ def cmd_stats(conn):
         print(f"{k:22} {v}")
 
 
+def cmd_linkedin_profiles(conn, a):
+    from . import linkedin_profiles as lp
+    if a.li_cmd == "add":
+        urls = list(a.urls)
+        if a.file:
+            with open(a.file, encoding="utf-8") as fh:
+                urls += [ln.strip().split(",")[0] for ln in fh if ln.strip() and not ln.startswith("#")]
+        print("linkedin-profiles:", lp.add_urls(conn, urls))
+    elif a.li_cmd == "from-people":
+        print("linkedin-profiles:", lp.queue_from_people(conn, a.limit))
+    elif a.li_cmd == "run":
+        out = lp.run(conn, a.limit)
+        return 1 if out and out.get("stopped") in ("not connected", "blocked") else 0
+    else:
+        for k, v in lp.status(conn).items():
+            print(f"{k:16} {v}")
+    return 0
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="leadagent", description="CollabAdda lead data agent")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -206,6 +225,16 @@ def main(argv=None):
     p.add_argument("--limit", type=int, default=None, help="max leads to search this run")
     p.add_argument("--provider", choices=["tavily", "brave", "google"], default=None)
     p.add_argument("--dry-run", action="store_true", help="list the queries only; no API calls, nothing saved")
+    p = sub.add_parser("linkedin-profiles", help="read queued LinkedIn profile URLs with the connected account (opt-in, capped)")
+    lp = p.add_subparsers(dest="li_cmd", required=True)
+    q = lp.add_parser("add", help="queue profile URLs (args and/or --file with one URL per line)")
+    q.add_argument("urls", nargs="*")
+    q.add_argument("--file")
+    q = lp.add_parser("from-people", help="queue profiles of people already in the database")
+    q.add_argument("--limit", type=int, default=50)
+    q = lp.add_parser("run", help="read pending profiles up to today's cap (LINKEDIN_DAILY_CAP, default 50)")
+    q.add_argument("--limit", type=int, default=None)
+    lp.add_parser("status")
     p = sub.add_parser("brands", help="brand-name lists (Shark Tank India, Purplle, file) -> official websites -> leads")
     bs = p.add_subparsers(dest="brands_cmd", required=True)
     q = bs.add_parser("fetch", help="download brand names into the brand_names table")
@@ -220,6 +249,11 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     sub.add_parser("stats")
+    p = sub.add_parser("messaging", help="tick | send | status | sync-templates (WhatsApp Cloud API / email)")
+    p.add_argument("rest", nargs=argparse.REMAINDER)
+    p = sub.add_parser("backup", help="copy the database to data/backups (keeps the newest 14)")
+    p.add_argument("--keep", type=int, default=None)
+    sub.add_parser("health", help="database / disk / backup health check (exit 1 when degraded)")
     p = sub.add_parser("forget", help="erase a person / email / domain on request (DPDP) and suppress it")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--email")
@@ -242,8 +276,22 @@ def main(argv=None):
             print(f"forget: {getattr(e, 'msg', e)}")
             return 1
         return
+    if a.cmd == "messaging":
+        from .messaging import main as messaging_main
+        return messaging_main(a.rest, conn)
+    if a.cmd == "backup":
+        from . import ops
+        print("backup:", ops.backup(conn, keep=a.keep))
+        return 0
+    if a.cmd == "health":
+        from . import ops
+        h = ops.health(conn)
+        print(h)
+        return 0 if h["status"] == "ok" else 1
     if a.cmd == "brands":
         return cmd_brands(conn, a)
+    if a.cmd == "linkedin-profiles":
+        return cmd_linkedin_profiles(conn, a)
     if a.cmd == "discover":
         cmd_discover(conn, cfg, a.limit, a.source)
     elif a.cmd == "crawl":
