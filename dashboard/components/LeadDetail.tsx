@@ -5,6 +5,8 @@ import { Check, ExternalLink, ListPlus, Minus, Sparkles } from "lucide-react";
 import { useApi, type J } from "@/lib/api";
 import { Async, Card, Empty, Pill, Skeleton, StatusPill } from "./ui";
 import { DotGauge } from "./viz/DotGauge";
+import { CrmPanel } from "./CrmPanel";
+import { MessageButton } from "./MessageActions";
 import { AddToListDialog, DncPill, EmailBadge, LiIcon, SeniorityPill, statusGroup } from "./prospect";
 import { date, n0 } from "@/lib/format";
 
@@ -168,8 +170,9 @@ export function LeadDetailView({ id }: { id: number | string }) {
                   {added && <p className="num mt-2 text-xs text-ok">{added}</p>}
                   {l.description && <p className="mt-3 max-w-3xl text-[13px] leading-relaxed text-mute">{l.description}</p>}
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex items-start gap-2">
                   {l.suppressed && <DncPill />}
+                  {!l.suppressed && <MessageButton type="lead" id={l.id} compact />}
                   <button className="btn !h-8" onClick={() => setAddList(true)}><ListPlus size={13} /> Add to list</button>
                   <StatusPill status={l.status} />
                   <div className="text-right">
@@ -181,6 +184,8 @@ export function LeadDetailView({ id }: { id: number | string }) {
             </Card>
 
             {addList && <AddToListDialog ids={[l.id]} kind="companies" onClose={() => setAddList(false)} onDone={(t) => { setAddList(false); setAdded(t); }} />}
+
+            <CrmPanel leadId={l.id} />
 
             <ScoreCard d={d} />
 

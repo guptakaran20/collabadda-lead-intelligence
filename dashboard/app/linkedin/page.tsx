@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { safeUrl } from "@/lib/format";
 import { Check, Copy, ExternalLink, Hammer, ShieldAlert, SkipForward, MessageSquareReply, RotateCcw } from "lucide-react";
-import { send, useApi, type J } from "@/lib/api";
+import { send, useApi, useMe, type J } from "@/lib/api";
 import { BigNum, Card, LeadLink, Pill, Stat } from "@/components/ui";
 import { DataTable } from "@/components/DataTable";
 import { DotGauge } from "@/components/viz/DotGauge";
@@ -33,7 +33,9 @@ export default function LinkedInPage() {
   const [minScore, setMinScore] = useState("50");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { try { setMe(localStorage.getItem("li_assignee") || ""); } catch { /* private mode */ } }, []);
+  const login = useMe().data?.user;
+  // Logged-in teammates are the assignee by default; open mode keeps the free-text name.
+  useEffect(() => { try { setMe(login?.name || localStorage.getItem("li_assignee") || ""); } catch { /* private mode */ } }, [login]);
   const state = useApi<J>(`/api/outreach?assigned_to=*&assignee=${encodeURIComponent(me.trim())}${tab ? `&status=${tab}` : ""}`);
   const d = state.data;
 
