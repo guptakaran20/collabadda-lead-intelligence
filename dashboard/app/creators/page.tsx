@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ChevronLeft, ChevronRight, Download, FolderPlus, Plus, RefreshCw, Search, Upload } from "lucide-react";
+import { ChevronLeft, ChevronRight, Compass, Download, FolderPlus, Plus, RefreshCw, Search, Upload } from "lucide-react";
 import type { ColumnDef, SortingState } from "@tanstack/react-table";
 import { send, useApi, type J } from "@/lib/api";
 import { n0, safeUrl } from "@/lib/format";
@@ -10,6 +10,7 @@ import { DataTable } from "@/components/DataTable";
 import { ProspectAsync, useSelection } from "@/components/prospect";
 import { CreatorDrawer } from "@/components/creators/CreatorDrawer";
 import { AddToCampaign } from "@/components/creators/AddToCampaign";
+import { Discover } from "@/components/creators/Discover";
 
 type Filters = { q: string; platform: string; niche: string[]; tier: string[]; city: string; language: string; min_followers: string; max_followers: string; min_er: string; max_rate: string; status: string };
 const EMPTY: Filters = { q: "", platform: "", niche: [], tier: [], city: "", language: "", min_followers: "", max_followers: "", min_er: "", max_rate: "", status: "" };
@@ -51,6 +52,7 @@ export default function CreatorsPage() {
   const [page, setPage] = useState(1);
   const [drawer, setDrawer] = useState<number | "new" | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [discoverOpen, setDiscoverOpen] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   // ?id=123 (from the Ctrl+K search) opens that creator's drawer.
@@ -171,6 +173,7 @@ export default function CreatorsPage() {
   return (
     <div className="space-y-4">
       {drawer != null && <CreatorDrawer id={drawer} onClose={() => setDrawer(null)} onChanged={(m) => { if (m) setMsg({ ok: true, text: m }); res.reload?.(); }} />}
+      {discoverOpen && <Discover onClose={() => setDiscoverOpen(false)} onAdded={(m) => { setMsg({ ok: true, text: m }); res.reload?.(); st.reload?.(); }} />}
       {addOpen && <AddToCampaign ids={[...sel]} onClose={() => setAddOpen(false)} onDone={(m) => { setAddOpen(false); setMsg({ ok: true, text: m }); clear(); }} />}
 
       <div className="flex flex-wrap items-center gap-2">
@@ -179,6 +182,7 @@ export default function CreatorsPage() {
           <input className="field w-full !max-w-none !pl-9" placeholder="Search name, handle, niche, city" value={f.q} onChange={(e) => set("q", e.target.value)} />
         </div>
         <button className="btn btn-gold" onClick={() => setDrawer("new")}><Plus size={13} /> Add creator</button>
+        <button className="btn" onClick={() => setDiscoverOpen(true)} title="Find new creators via the official YouTube Data API"><Compass size={13} /> Discover</button>
         <label className={`btn cursor-pointer ${busy ? "opacity-40" : ""}`}><Upload size={13} /> Import CSV
           <input type="file" accept=".csv,.txt" className="hidden" disabled={busy} onChange={(e) => { importCsv(e.target.files?.[0]); e.target.value = ""; }} />
         </label>

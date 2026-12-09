@@ -6,7 +6,7 @@ from fastapi.responses import Response
 from email.parser import BytesParser
 from email.policy import default as _email_policy
 
-from .. import creators as cr, db
+from .. import creator_discovery as cd, creators as cr, db
 
 router = APIRouter(prefix="/creators")
 
@@ -134,6 +134,45 @@ async def refresh(request: Request):
             conn.close()
     from starlette.concurrency import run_in_threadpool
     return await run_in_threadpool(run)
+
+
+@router.post("/discover/youtube")
+async def discover_youtube(request: Request):
+    """Find channels by niche query via the official YouTube Data API (100 + 1 units)."""
+    body = await _json(request)
+    from starlette.concurrency import run_in_threadpool
+
+    def run():
+        conn = _conn()
+        try:
+            return cd.search_youtube(
+                conn, body.get("query"), region=body.get("region") or "IN", language=body.get("language") or None,
+                max_results=body.get("max_results") or 25, min_subscribers=body.get("min_subscribers") or 0)
+        finally:
+            conn.close()
+    try:
+        return await run_in_threadpool(run)
+    except cr.ApiNotConfigured as e:
+        raise HTTPException(400, str(e))
+    except cr.QuotaExceeded as e:
+        raise HTTPException(429, str(e))
+    except cr.CreatorError as e:
+        raise HTTPException(400, str(e))
+    except RuntimeError as e:
+        raise HTTPException(502, str(e))
+
+
+@router.post("/discover/add")
+async def discover_add(request: Request):
+    body = await _json(request)
+    niche = body.get("niche")
+    conn = _conn()
+    try:
+        return cd.add_candidates(conn, body.get("candidates"), niche if isinstance(niche, str) and niche.strip() else None)
+    except cr.CreatorError as e:
+        raise HTTPException(400, str(e))
+    finally:
+        conn.close()
 
 
 @router.post("/bulk")
