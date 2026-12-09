@@ -7,6 +7,7 @@ import { safeUrl } from "@/lib/format";
 import { FLAG_LABEL, FLAG_SERIOUS, STAGE_LABEL, avatarColor, cnum, erColor, igUrl, initials, inr, money, ytUrl } from "@/lib/creators";
 import { Pill } from "@/components/ui";
 import { Field } from "./Dialog";
+import { MessageButton } from "@/components/MessageActions";
 
 const TEXT = ["name", "instagram_handle", "youtube_handle", "youtube_channel_id", "niche", "city", "languages", "email", "phone", "tags", "source_url"] as const;
 const NUM = ["followers_ig", "followers_yt", "avg_views", "avg_likes", "avg_comments", "engagement_rate", "rate_reel", "rate_story", "rate_post", "rate_video"] as const;
@@ -106,6 +107,7 @@ export function CreatorDrawer({ id, onClose, onChanged }: { id: number | "new"; 
               <div><div className="mono-label">CPV est.</div><div className="num mt-1 text-[15px]">{c.cpv_estimate == null ? "-" : money(c.cpv_estimate, 2)}</div></div>
             </div>
             <div className="mb-4 flex flex-wrap items-center gap-2 text-[12px]">
+              {typeof id === "number" && <MessageButton type="creator" id={id} compact />}
               {safeUrl(igUrl(c.instagram_handle)) && <a className="underline" target="_blank" rel="noopener noreferrer" href={safeUrl(igUrl(c.instagram_handle))}>@{c.instagram_handle}</a>}
               {safeUrl(ytUrl(c)) && <a className="underline" target="_blank" rel="noopener noreferrer" href={safeUrl(ytUrl(c))}>YouTube</a>}
               {c.quality_flags?.map((fl: string) => <Pill key={fl} tone={FLAG_SERIOUS.has(fl) ? "bad" : "gold"}>{FLAG_LABEL[fl] || fl}</Pill>)}

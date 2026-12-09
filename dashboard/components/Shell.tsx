@@ -6,6 +6,7 @@ import {
   ArrowLeft, AtSign, Ban, BarChart3, Bot, Camera, ChevronRight, ChevronsUpDown, Copy, Download, Contact, Globe2, GitBranch,
   Inbox, KanbanSquare, LayoutDashboard, ListChecks, Megaphone, Menu, Moon, Play, Plus, Repeat, Search, Send, ShieldCheck,
   Sparkles, Star, Sun, UserCog, Users, X,
+  CalendarDays, Wallet,
 } from "lucide-react";
 import { Chip } from "./ui";
 import { CommandPalette } from "./CommandPalette";
@@ -23,6 +24,8 @@ const NAV: Nav[] = [
   { href: "/creators", label: "Creators", title: "Creators", icon: Sparkles, color: "var(--s2)", group: "Creators & campaigns" },
   { href: "/campaigns", label: "Campaigns", title: "Campaigns", icon: Megaphone, color: "var(--s2)", group: "Creators & campaigns" },
   { href: "/instagram", label: "Instagram", title: "Instagram", icon: Camera, color: "var(--s2)", group: "Creators & campaigns" },
+  { href: "/calendar", label: "Content calendar", title: "Content calendar", icon: CalendarDays, color: "var(--s2)", group: "Creators & campaigns" },
+  { href: "/payouts", label: "Creator payouts", title: "Creator payouts", icon: Wallet, color: "var(--s2)", group: "Creators & campaigns" },
   { href: "/outbox", label: "Approve & send", title: "Approve & send", icon: Send, color: "var(--s6)", group: "Outreach", badge: "drafts" },
   { href: "/sequences", label: "Follow-up sequences", title: "Follow-up sequences", icon: Repeat, color: "var(--s6)", group: "Outreach" },
   { href: "/linkedin", label: "LinkedIn queue", title: "LinkedIn queue", icon: Send, color: "var(--s6)", group: "Outreach", badge: "li" },

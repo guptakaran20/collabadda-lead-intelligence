@@ -163,8 +163,12 @@ Command line (from `lead-agent\`):
 - [x] Creator pipeline per campaign (drag-and-drop board): shortlisted → contacted → negotiating → confirmed → content submitted → approved → live → paid (or dropped)
 - [x] Fees, deliverables, content due dates, post links + metrics → campaign report (views, ER, CPV, CPE), CSV export
 - [x] AI: suggest matching creators, draft brand proposal, draft creator outreach — all drafts, queue for approval
-- [ ] Creator discovery source (search APIs / hashtags via official Graph API) — next
-- [ ] Contracts + invoices per creator, payment status from accounting
+- [x] Discover creators: YouTube Data API search by niche / language / min subscribers (101 units a search, same daily cap), review and add
+- [x] Content calendar: content due dates (overdue flagged), campaign start / end, brand follow-ups
+- [x] Creator payouts: fees due / paid, invoice no / date / payment ref, mark paid, CSV (no tax maths)
+- [x] Printable brand report per campaign (Save as PDF)
+- [ ] Instagram creator discovery via official hashtag search (needs Meta token)
+- [ ] Contracts per creator
 
 ## Phase 5 — Messaging & follow-ups ✅ (live sending waits on keys)
 - [x] WhatsApp Cloud API channel: templates (synced from Meta), free text inside the 24 h window, delivery / read status

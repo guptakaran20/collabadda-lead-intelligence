@@ -66,7 +66,7 @@ export default function Today() {
           msg && { href: "/outbox", icon: <Send size={14} />, color: "var(--s1)", title: "Approve messages", sub: "Drafts waiting for a human OK before sending", count: msg.drafts },
           msg && { href: "/inbox", icon: <Inbox size={14} />, color: "var(--s6)", title: "Reply to brands & creators", sub: "Unread WhatsApp / email replies", count: msg.unread },
           crm && { href: "/crm", icon: <CalendarClock size={14} />, color: "var(--warn)", title: "Overdue follow-ups", sub: "Deals whose next action date has passed", count: crm.overdue.length },
-          cam && cam.content_due && { href: "/campaigns", icon: <Clapperboard size={14} />, color: "var(--s2)", title: "Creator content due", sub: "Confirmed creators with a content deadline", count: cam.content_due.length },
+          cam && cam.content_due && { href: "/calendar", icon: <Clapperboard size={14} />, color: "var(--s2)", title: "Creator content due", sub: "Confirmed creators with a content deadline", count: cam.content_due.length },
           li && { href: "/linkedin", icon: <UserPlus size={14} />, color: "var(--s6)", title: "LinkedIn follow-ups", sub: "Connection requests sent, follow-up due", count: li.follow_ups_due },
           li && { href: "/linkedin", icon: <Users size={14} />, color: "var(--s5)", title: "LinkedIn queue", sub: "Connection notes ready to send by hand", count: li.todo },
         ].filter(Boolean) as { href: string; icon: ReactNode; color: string; title: string; sub: string; count: number }[];

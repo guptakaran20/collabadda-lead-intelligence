@@ -730,3 +730,7 @@ from .campaigns_api import router as _campaigns_router  # noqa: E402
 
 router.include_router(_creators_router)
 router.include_router(_campaigns_router)
+
+from .agency_api import router as _agency_router  # noqa: E402
+
+router.include_router(_agency_router)

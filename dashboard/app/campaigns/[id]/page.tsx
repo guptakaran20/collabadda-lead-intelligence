@@ -260,6 +260,7 @@ export default function CampaignPage({ params }: { params: Promise<{ id: string 
                   <button className={`btn ${panel === "suggest" ? "!border-[var(--accent)]" : ""}`} onClick={() => setPanel(panel === "suggest" ? "" : "suggest")}><Sparkles size={13} /> Suggest creators</button>
                   <button className={`btn ${panel === "proposal" ? "!border-[var(--accent)]" : ""}`} onClick={() => setPanel(panel === "proposal" ? "" : "proposal")}><FileText size={13} /> Draft proposal</button>
                   <button className="btn" onClick={() => setEditing(true)}><Pencil size={13} /> Edit</button>
+                  <Link className="btn" href={`/campaigns/${cid}/report`}><FileText size={13} /> Brand report</Link>
                   <a className="btn" href={`/api/campaigns/${cid}/report.csv`} download><Download size={13} /> Export report</a>
                 </div>
               </div>
