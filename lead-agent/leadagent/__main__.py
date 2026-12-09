@@ -249,6 +249,11 @@ def main(argv=None):
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=8000)
     sub.add_parser("stats")
+    p = sub.add_parser("messaging", help="tick | send | status | sync-templates (WhatsApp Cloud API / email)")
+    p.add_argument("rest", nargs=argparse.REMAINDER)
+    p = sub.add_parser("backup", help="copy the database to data/backups (keeps the newest 14)")
+    p.add_argument("--keep", type=int, default=None)
+    sub.add_parser("health", help="database / disk / backup health check (exit 1 when degraded)")
     p = sub.add_parser("forget", help="erase a person / email / domain on request (DPDP) and suppress it")
     g = p.add_mutually_exclusive_group(required=True)
     g.add_argument("--email")
@@ -271,6 +276,18 @@ def main(argv=None):
             print(f"forget: {getattr(e, 'msg', e)}")
             return 1
         return
+    if a.cmd == "messaging":
+        from .messaging import main as messaging_main
+        return messaging_main(a.rest, conn)
+    if a.cmd == "backup":
+        from . import ops
+        print("backup:", ops.backup(conn, keep=a.keep))
+        return 0
+    if a.cmd == "health":
+        from . import ops
+        h = ops.health(conn)
+        print(h)
+        return 0 if h["status"] == "ok" else 1
     if a.cmd == "brands":
         return cmd_brands(conn, a)
     if a.cmd == "linkedin-profiles":

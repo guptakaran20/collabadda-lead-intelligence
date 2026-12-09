@@ -236,6 +236,28 @@ def release_lock(conn, owner=OWNER):
     conn.commit()
 
 
+_last_msg = 0.0
+
+
+def housekeeping(conn):
+    """Background chores on the lock-holding instance: messaging follow-ups + approved sends (once a minute) and a
+    daily DB backup (LEADAGENT_AUTO_BACKUP=0 turns it off)."""
+    global _last_msg
+    from .. import ops
+    if time.time() - _last_msg >= 60:
+        _last_msg = time.time()
+        try:
+            from .. import messaging
+            messaging.scheduler_step(conn)
+        except Exception:  # noqa: BLE001 - never kill the scheduler thread
+            pass
+    if os.environ.get("LEADAGENT_AUTO_BACKUP", "1") != "0" and ops.backup_due(conn, 24):
+        try:
+            ops.backup(conn)
+        except Exception:  # noqa: BLE001 - retried next tick window
+            pass
+
+
 _stop = threading.Event()
 _thread = None
 
@@ -247,6 +269,7 @@ def _loop():
             try:
                 if acquire_lock(conn):
                     tick(conn)
+                    housekeeping(conn)
             finally:
                 conn.close()
         except Exception:  # noqa: BLE001 - never let the scheduler thread die

@@ -5,13 +5,15 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import Response
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
-from .. import db
+from .. import auth, db
 from . import analytics
 from .api import router as api_router
+from .auth_api import router as auth_router
+from .crm_api import router as crm_router
 
 app = FastAPI(title="Lead agent")
 
@@ -40,11 +42,42 @@ def _host_only(hostport):
     return h[1:h.index("]")] if h.startswith("[") and "]" in h else h.rsplit(":", 1)[0] if h.count(":") == 1 else h
 
 
+_PUBLIC_API = {"/api/auth/login", "/api/auth/me", "/api/auth/setup", "/api/health"}
+_PUBLIC_PREFIXES = ("/api/webhooks/", "/static/")
+
+
+@app.middleware("http")
+async def session_guard(request: Request, call_next):
+    """Open localhost mode while the users table is empty. Once a user exists every route needs a valid session,
+    except login / me / setup / health, /api/webhooks/* (messaging webhooks) and static files. Registered before
+    local_only_guard, so the Host + CSRF check still runs first."""
+    path = request.url.path.rstrip("/") or "/"
+    if request.method == "OPTIONS" or path in _PUBLIC_API or path.startswith(_PUBLIC_PREFIXES):
+        return await call_next(request)
+    conn = auth.connect()
+    try:
+        if not auth.users_exist(conn):
+            request.state.user = None
+            return await call_next(request)
+        request.state.user = auth.session_user(conn, auth.request_token(request))
+    finally:
+        conn.close()
+    if request.state.user is None:
+        if path.startswith("/api/"):
+            return JSONResponse({"detail": "Login required"}, status_code=401)
+        return Response("Login required", status_code=401)
+    return await call_next(request)
+
+
 @app.middleware("http")
 async def local_only_guard(request: Request, call_next):
     """No auth here, so (1) refuse non-local Host headers (DNS rebinding) and (2) require a custom header on every
     state-changing request - browsers can't send it cross-site without a CORS preflight, which we never grant -
     plus an Origin check when the browser supplies one."""
+    if request.url.path.startswith("/api/webhooks/"):
+        # Meta calls this from the internet with our public Host and no CSRF header. Every POST there is verified
+        # with the X-Hub-Signature-256 HMAC (WA_APP_SECRET) in webhooks_api, and rejected when the secret is unset.
+        return await call_next(request)
     if _host_only(request.headers.get("host")) not in _LOCAL_HOSTS:
         return Response("Forbidden host", status_code=403)
     if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -56,6 +89,8 @@ async def local_only_guard(request: Request, call_next):
 
 
 app.include_router(api_router)
+app.include_router(auth_router)
+app.include_router(crm_router)
 app.mount("/static", StaticFiles(directory=str(Path(__file__).parent / "static")), name="static")
 templates = Jinja2Templates(directory=str(Path(__file__).parent / "templates"))
 PER_PAGE = 50

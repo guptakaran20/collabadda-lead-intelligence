@@ -16,4 +16,5 @@ COPY . .
 # Lead database lives here; mounted as a volume so data survives rebuilds.
 VOLUME ["/app/data"]
 EXPOSE 8000
+HEALTHCHECK --interval=60s --timeout=10s --start-period=30s --retries=3   CMD python -c "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/api/health', timeout=8).status == 200 else 1)"
 CMD ["python", "-m", "leadagent", "serve", "--host", "0.0.0.0", "--port", "8000"]
