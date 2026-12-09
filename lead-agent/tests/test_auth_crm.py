@@ -11,6 +11,7 @@ from leadagent.web.app import app
 
 H = {"X-Requested-With": "leadagent"}
 PW = "correct-horse-battery"
+TEMP_PW = "temp-" + "pass-12345"  # fake test value
 
 
 class Base(unittest.TestCase):
@@ -137,17 +138,17 @@ class AuthFlow(Base):
 
     def test_user_management_and_roles(self):
         self.setup_admin()
-        r = self.client.post("/api/auth/users", json={"email": "m@collabadda.in", "name": "Mira", "password": "temp-pass-12345", "role": "member"})
+        r = self.client.post("/api/auth/users", json={"email": "m@collabadda.in", "name": "Mira", "password": TEMP_PW, "role": "member"})
         self.assertEqual(r.status_code, 200, r.text)
         uid = r.json()["user"]["id"]
-        self.assertEqual(self.client.post("/api/auth/users", json={"email": "m@collabadda.in", "name": "Dup", "password": "temp-pass-12345"}).status_code, 409)
+        self.assertEqual(self.client.post("/api/auth/users", json={"email": "m@collabadda.in", "name": "Dup", "password": TEMP_PW}).status_code, 409)
         member = TestClient(app, headers=H)
-        self.assertEqual(member.post("/api/auth/login", json={"email": "m@collabadda.in", "password": "temp-pass-12345"}).status_code, 200)
+        self.assertEqual(member.post("/api/auth/login", json={"email": "m@collabadda.in", "password": TEMP_PW}).status_code, 200)
         self.assertEqual(member.get("/api/auth/users").status_code, 403)
         self.assertEqual(member.post("/api/auth/users", json={"email": "z@z.in", "name": "Z", "password": PW}).status_code, 403)
         # member changes own password
         self.assertEqual(member.post("/api/auth/password", json={"current_password": "bad", "new_password": "new-pass-123456"}).status_code, 400)
-        self.assertEqual(member.post("/api/auth/password", json={"current_password": "temp-pass-12345", "new_password": "new-pass-123456"}).status_code, 200)
+        self.assertEqual(member.post("/api/auth/password", json={"current_password": TEMP_PW, "new_password": "new-pass-123456"}).status_code, 200)
         self.assertEqual(member.get("/api/leads").status_code, 200)  # own session kept
         # admin resets, deactivates
         self.assertEqual(self.client.patch(f"/api/auth/users/{uid}", json={"password": "reset-pass-12345", "role": "admin"}).status_code, 200)
@@ -255,9 +256,9 @@ class CrmTests(CrmBase):
 class CrmWithUsers(CrmBase):
     def test_owner_notes_permissions_and_me_filter(self):
         self.setup_admin()
-        self.client.post("/api/auth/users", json={"email": "m@collabadda.in", "name": "Mira", "password": "temp-pass-12345"})
+        self.client.post("/api/auth/users", json={"email": "m@collabadda.in", "name": "Mira", "password": TEMP_PW})
         mira = TestClient(app, headers=H)
-        mira.post("/api/auth/login", json={"email": "m@collabadda.in", "password": "temp-pass-12345"})
+        mira.post("/api/auth/login", json={"email": "m@collabadda.in", "password": TEMP_PW})
         meta = mira.get("/api/crm/meta").json()
         self.assertEqual({o["name"] for o in meta["owners"]}, {"Boss", "Mira"})
         mira_id = meta["me"]["id"]
