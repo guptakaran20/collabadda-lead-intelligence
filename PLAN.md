@@ -1,7 +1,7 @@
 # CollabAdda Lead Automation — Master Plan
 
 Internal tool for **CollabAdda** (influencer marketing & creative production agency, India).
-Goal: find brands that could buy influencer marketing, collect their public contact data and decision makers, keep it clean in one dashboard — later add messaging & follow-ups.
+Goal: one agency OS — find brands that could buy influencer marketing, run them through a deal pipeline, keep a creator database, run campaigns end to end, and message brands and creators (human-approved) from one dashboard.
 
 **Target leads:** D2C brands, beauty / skincare / personal care, fashion / apparel, food & beverage, consumer electronics, fintech. India first, other countries later.
 **Target size:** 50,000 leads.
@@ -9,7 +9,7 @@ Goal: find brands that could buy influencer marketing, collect their public cont
 
 ---
 
-## Where we are (2026-12-06)
+## Where we are (2026-12-09)
 
 | Phase | What | Status |
 |---|---|---|
@@ -17,9 +17,10 @@ Goal: find brands that could buy influencer marketing, collect their public cont
 | 2 | More / better data, automation | 🟡 Mostly done — scaling runs left |
 | 3 | Apollo-style company + people intelligence | ✅ Done (paid credits skipped on purpose) |
 | — | Repo, CI, Docker | ✅ Done |
-| 4 | Team logins, lead status, notes | ⏸ Waiting |
-| 5 | Messaging & follow-ups | ⏸ Waiting |
-| 6 | Cloud deploy & scale to 50k | ⏸ Waiting (Docker part done) |
+| 4 | Team logins, brand deal pipeline, notes | ✅ Built |
+| 4b | Creators database + campaigns (agency core) | ✅ Built |
+| 5 | WhatsApp / email messaging, approvals, follow-ups | ✅ Built — live sending needs Meta / SMTP keys |
+| 6 | Backups, health, auth hardening | ✅ Built — cloud deploy + Postgres left |
 
 **Current data:** 219 leads · 69% email · 65% phone · 75% Instagram link · 54% LinkedIn link · 85% sites read OK · 133 decision makers at 82 brands · company profile on 188 leads · Common Crawl queue ~104k candidates (322 checked, 15 qualified).
 
@@ -28,6 +29,11 @@ Goal: find brands that could buy influencer marketing, collect their public cont
 - [ ] Replace the temporary Gemini test key with our own
 - [ ] Decide when to switch on email verification (Agents page toggle; uses port 25 from our IP, 500/day cap)
 - [ ] Docker Desktop not starting on this PC (Docker setup itself is verified on GitHub CI)
+- [ ] Create the first admin login (dashboard → Team) — until then the app stays in open localhost mode
+- [ ] WhatsApp: Meta app + number + approved templates (steps below), then `.env` WA_* keys
+- [ ] Email: SMTP account for the sending domain (SPF / DKIM / DMARC set up), then `.env` SMTP_* keys
+- [ ] YouTube Data API key for creator stats (free)
+- [ ] A public HTTPS address for the WhatsApp webhook (Cloudflare Tunnel / cloud server) — needed for replies to arrive
 
 ---
 
@@ -66,14 +72,16 @@ Command line (from `lead-agent\`):
 ---
 
 ## Ground rules (never break)
-- No bans: no login-based scraping of Instagram / LinkedIn, no LinkedIn automation, no proxy rotation, no CAPTCHA bypass.
+- No bans: no login-based scraping of Instagram, no proxy rotation, no CAPTCHA bypass, no fake accounts, no account rotation, no stealth.
+- One exception, approved by us on purpose: the opt-in **LinkedIn profile reader** for profile URLs we already have — ONE real account we choose, capped (50/day default, 150 max, ~20 s apart), stops on any block. Against LinkedIn's terms; that account can be restricted.
+- Messaging: nothing is sent without a person approving it; daily caps; do-not-contact + opt-out (STOP) always win; tests never send.
 - Use official APIs (Meta Graph API, WhatsApp Business Platform) and free, legal public data only.
 - Respect robots.txt and rate limits on every website.
 - Every contact saved with its **source link** (where we found it).
 - Cost as close to zero as possible. Free + open-source tools. No paid data providers (Apollo, Hunter, Snov…).
 - Email verification stays OFF until we decide; never sends email (RCPT only).
 - Keys only in `.env`, lead data only in `lead-agent/data/` — both git-ignored, never published.
-- App is localhost-only (no login yet) — never expose ports 3000 / 8000 to the internet.
+- App is localhost-only — never expose ports 3000 / 8000 directly. Team logins exist now, but going online still needs HTTPS + a tunnel/VPN. Only `/api/webhooks/*` may be public, and it checks Meta's signature.
 - Dashboard: Dribbble "Lumora" dark style with subtle animations, light theme toggle, no AI-slop styling.
 - Work style: thinking/planning on strong model, building via cheaper subagents.
 
@@ -129,7 +137,7 @@ Command line (from `lead-agent\`):
 - [x] Docker: backend + dashboard + optional Reacher (`docker compose up -d --build`), data in a volume, ports on 127.0.0.1
 - [x] GitHub Actions CI: backend tests, dashboard typecheck + build, Docker build + smoke test, gitleaks secret scan
 - [x] Dependabot: grouped minor/patch updates only
-- [ ] Pin Python dependency versions
+- [x] Pin Python dependency versions (`requirements.lock`)
 - [ ] Major upgrades later, by hand: TypeScript 7, react-table 9
 
 ## Phase 3b — Influencer-manager targeting ✅
@@ -139,27 +147,55 @@ Command line (from `lead-agent\`):
 - [x] Opt-in people lookup via official search APIs (Google Programmable Search / Brave, free tiers) — reads search JSON only, never opens LinkedIn; pipeline step "Influencer managers (search API)"
 - [ ] Get a search API key and run it on hot leads first
 
-## Phase 4 — Team & CRM ⏸ (next after Phase 2 scaling)
-- [ ] Employee logins (needed before any non-localhost use)
-- [ ] Assign leads to employees
-- [ ] Lead status (new / contacted / interested / converted / not interested)
-- [ ] Notes per lead
+## Phase 4 — Team & CRM ✅
+- [x] Team logins (scrypt-hashed passwords, HttpOnly session cookie, login throttling); admin / member roles; first admin created from the dashboard
+- [x] Brand deal pipeline (Kanban): new → contacted → replied → meeting → proposal sent → negotiation → won / lost
+- [x] Owner per brand, deal value (₹), next action + date (overdue shows on Today), lost reason
+- [x] Notes + activity timeline per brand
+- [x] "Today" home: what needs you, pipeline value, won this month, campaigns in flight, hot brands
+- [x] Ctrl+K global search across brands, people, creators, campaigns
 
-## Phase 5 — Messaging & follow-ups ⏸
+## Phase 4b — Creators & campaigns ✅ (agency core)
+- [x] Creator database: Instagram / YouTube handles, followers, ER, niche, tier (nano → mega), city, language, rates, contact, flags (low ER, fake-follower signals)
+- [x] CSV import / export, filters, saved by hand or bulk
+- [x] Stats refresh via official APIs only: YouTube Data API v3 (free quota, capped) and Instagram Business Discovery
+- [x] Campaigns: brand, objective, budget, dates, target niches / tiers, brief, default deliverables; edit form
+- [x] Creator pipeline per campaign (drag-and-drop board): shortlisted → contacted → negotiating → confirmed → content submitted → approved → live → paid (or dropped)
+- [x] Fees, deliverables, content due dates, post links + metrics → campaign report (views, ER, CPV, CPE), CSV export
+- [x] AI: suggest matching creators, draft brand proposal, draft creator outreach — all drafts, queue for approval
+- [ ] Creator discovery source (search APIs / hashtags via official Graph API) — next
+- [ ] Contracts + invoices per creator, payment status from accounting
+
+## Phase 5 — Messaging & follow-ups ✅ (live sending waits on keys)
+- [x] WhatsApp Cloud API channel: templates (synced from Meta), free text inside the 24 h window, delivery / read status
+- [x] Email channel over SMTP with List-Unsubscribe header
+- [x] Approve & send queue: drafts → approve (one or bulk) → send in small batches under daily caps (WA 50, email 100)
+- [x] Inbox: conversations with brands / people / creators, unread + needs-reply filters, "Message" buttons on brand pages
+- [x] Webhook `/api/webhooks/whatsapp`: verify challenge + X-Hub-Signature-256 HMAC; replies + status updates
+- [x] Opt-out: STOP / unsubscribe → do-not-contact; suppressed contacts can't even get a draft
+- [x] Follow-up sequences: steps with delays, stop on reply / opt-out, each step becomes a draft for approval
+- [x] AI-written drafts (Gemini / Anthropic / Ollama), never auto-sent
 - [ ] WhatsApp: check Meta "coexistence" for the shared number, else a separate number
-- [ ] WhatsApp Business Platform: approved templates, opt-out handling (Meta charges per marketing message)
 - [ ] Instagram DMs via official API where allowed
-- [ ] AI-written personalized messages, approved by an employee before sending
-- [ ] Auto follow-ups, stop on reply or "stop"
-- [x] Do-not-contact list (built in Phase 3)
-- [ ] Small batches, grow slowly (bulk cold messaging = ban risk)
 
-## Phase 6 — Scale & deploy ⏸
-- [x] Docker images (built + smoke-tested in CI)
-- [ ] Cheap cloud server (4 vCPU / 8 GB) running 24/7, behind login / VPN
-- [ ] SQLite → PostgreSQL when needed
-- [ ] Monitoring + auto-restart + backups
-- [ ] Fix DNS-rebinding low-severity issue (see SECURITY.md) before going online
+### Meta / WhatsApp setup (one time, by us)
+1. developers.facebook.com → Create app → type **Business** → add **WhatsApp**.
+2. Business Manager → verify the business; add a phone number (not one already on the WhatsApp app, unless using coexistence).
+3. Create a **System user** with a permanent token (`whatsapp_business_messaging`, `whatsapp_business_management`) → `WA_ACCESS_TOKEN`.
+4. Copy the phone number id → `WA_PHONE_NUMBER_ID`, the WhatsApp Business Account id → `WA_WABA_ID`, app secret → `WA_APP_SECRET`.
+5. Create message templates in WhatsApp Manager (marketing: intro + follow-up; utility: meeting reminder) and wait for approval → dashboard **Approve & send → Sync templates**.
+6. Webhook: public HTTPS URL `https://<host>/api/webhooks/whatsapp`, verify token = `WA_VERIFY_TOKEN`, subscribe to `messages`.
+7. Start at ≤ 50/day; Meta raises the limit as quality stays high.
+
+## Phase 6 — Scale & deploy 🟡
+- [x] Docker images (built + smoke-tested in CI), container HEALTHCHECK on `/api/health`
+- [x] Health endpoint + `leadagent health` (DB, disk, last backup)
+- [x] Backups: SQLite online backup, integrity-checked, daily automatic, keep 14 (`leadagent backup`, dashboard)
+- [x] Team logins + session guard (DNS-rebinding host check + CSRF header stay on)
+- [ ] Cheap cloud server (4 vCPU / 8 GB) running 24/7 behind HTTPS (Caddy) + Cloudflare Tunnel / VPN
+- [ ] Off-site copy of backups (e.g. rclone to Google Drive / R2)
+- [ ] Fix the low-severity crawler DNS-rebinding issue (SECURITY.md 4d) before going online
+- [ ] SQLite → PostgreSQL when several people use it at once
 - [ ] Reach 50,000+ leads
 
 ---
@@ -175,5 +211,8 @@ Command line (from `lead-agent\`):
 | Discovery | Wikidata SPARQL, Common Crawl web graph, Tranco, CSV |
 | AI | Gemini free tier (default), Anthropic, Ollama (local) |
 | Instagram | Meta Graph API — Business Discovery |
-| Dashboard | Next.js 16, React 19, Tailwind 4, motion, TanStack Table, lucide |
+| Dashboard | Next.js 16 (Turbopack), React 19 view transitions, Tailwind 4, motion, TanStack Table, recharts, lucide |
+| Messaging | WhatsApp Cloud API (Graph v23), SMTP |
+| Creators | YouTube Data API v3, Instagram Business Discovery |
+| Auth | scrypt password hashes, HttpOnly session cookie |
 | Ops | Docker Compose, GitHub Actions, Dependabot, gitleaks |
